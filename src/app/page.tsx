@@ -1,12 +1,13 @@
 'use client';
+
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 
 export default function Home() {
   const router = useRouter();
-  
+
   useEffect(() => {
-    router.push('/dashboard'); // Seedha dashboard par redirect karega
+    router.push('/dashboard');
   }, [router]);
 
   return (
