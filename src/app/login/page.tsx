@@ -2,74 +2,49 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-interface KyvoUser {
-  name: string;
-  email: string;
-  role: string;
-  password: string;
-}
-
 export default function AuthPage() {
   const router = useRouter();
-  const [isSignUp, setIsSignUp] = useState(true); // New member setup default
+  const [isSignUp, setIsSignUp] = useState(true);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Team Member');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setLoading(true);
 
-    const storedUsersRaw = localStorage.getItem('kyvo_users');
-    const users: KyvoUser[] = storedUsersRaw ? JSON.parse(storedUsersRaw) : [];
+    try {
+      const endpoint = isSignUp ? '/api/auth/register' : '/api/auth/login';
+      const payload = isSignUp
+        ? { name, email, role, password }
+        : { email, password };
 
-    if (isSignUp) {
-      if (!name.trim() || !email.trim() || !password.trim()) {
-        setError('Please fill in all required fields.');
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.error || 'Something went wrong.');
+        setLoading(false);
         return;
       }
 
-      const existingUser = users.find(
-        (u) => u.email.toLowerCase() === email.toLowerCase()
-      );
-      if (existingUser) {
-        setError('An account with this email already exists. Please Sign In.');
-        return;
-      }
-
-      const newUser: KyvoUser = {
-        name: name.trim(),
-        email: email.trim(),
-        role,
-        password,
-      };
-
-      const updatedUsers = [...users, newUser];
-      localStorage.setItem('kyvo_users', JSON.stringify(updatedUsers));
-      localStorage.setItem('kyvo_current_user', JSON.stringify(newUser));
-
-      // Set auth cookie for middleware (7 days)
+      // Save logged-in user session info (without password) for UI display
+      localStorage.setItem('kyvo_current_user', JSON.stringify(data.user));
       document.cookie = `kyvo_auth=true; path=/; max-age=${60 * 60 * 24 * 7}`;
       router.push('/dashboard');
       router.refresh();
-    } else {
-      const matchedUser = users.find(
-        (u) =>
-          u.email.toLowerCase() === email.toLowerCase() &&
-          u.password === password
-      );
-
-      if (!matchedUser) {
-        setError('Invalid email or password. New member? Create an account first.');
-        return;
-      }
-
-      localStorage.setItem('kyvo_current_user', JSON.stringify(matchedUser));
-      document.cookie = `kyvo_auth=true; path=/; max-age=${60 * 60 * 24 * 7}`;
-      router.push('/dashboard');
-      router.refresh();
+    } catch {
+      setError('Network error. Please check your connection.');
+      setLoading(false);
     }
   };
 
@@ -200,9 +175,14 @@ export default function AuthPage() {
 
           <button
             type="submit"
-            className="w-full py-2.5 px-4 bg-amber-400 hover:bg-amber-500 text-black font-bold text-sm rounded-lg transition-colors cursor-pointer mt-2"
+            disabled={loading}
+            className="w-full py-2.5 px-4 bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-black font-bold text-sm rounded-lg transition-colors cursor-pointer mt-2"
           >
-            {isSignUp ? 'Create Account & Open Dashboard' : 'Sign In to Dashboard'}
+            {loading
+              ? 'Please wait...'
+              : isSignUp
+              ? 'Create Account & Open Dashboard'
+              : 'Sign In to Dashboard'}
           </button>
         </form>
       </div>
