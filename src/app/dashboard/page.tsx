@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 type CurrentUserInfo = {
@@ -16,7 +16,7 @@ type OverviewEmployee = {
   email: string;
   crm: string;
   role: string;
-  phone: string;
+  phone: string | null;
   status: string;
 };
 
@@ -83,10 +83,16 @@ function OverviewContent() {
     name: 'Abhay kumar singh',
     email: 'abhaysingh90061@gmail.com',
     role: 'Super Admin',
-    phone: '+91 90061 77968',
+    phone: '',
   });
 
   const [employees, setEmployees] = useState<OverviewEmployee[]>([]);
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [employeeError, setEmployeeError] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
+  const [savingEmployee, setSavingEmployee] = useState(false);
+
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [onboardingList, setOnboardingList] = useState<OnboardingItem[]>([]);
   const [rolesList, setRolesList] = useState<PermissionRoleRow[]>(DEFAULT_ROLES);
@@ -110,19 +116,61 @@ function OverviewContent() {
   // Permissions CRM filter
   const [crmFilter, setCrmFilter] = useState('All CRMs');
 
-  // Modals
+  // Modals: f1 = Name/Title/Role, f2 = Email/Assignee/CRM, f3 = Phone/Permissions, f4 = Role/Notes
   const [modalKind, setModalKind] = useState<null | 'employee' | 'task' | 'permission'>(null);
   const [f1, setF1] = useState('');
   const [f2, setF2] = useState('');
   const [f3, setF3] = useState('');
   const [f4, setF4] = useState('');
+  const [empPassword, setEmpPassword] = useState('');
+  const [showEmpPassword, setShowEmpPassword] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const fetchEmployeesFromDb = useCallback(async () => {
+    setLoadingEmployees(true);
+    setEmployeeError(null);
+    try {
+      const res = await fetch('/api/employees', { cache: 'no-store' });
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load employees.');
+      }
+
+      const list: Array<{
+        id: string;
+        name: string;
+        email: string;
+        phone?: string | null;
+        role?: string | null;
+      }> = Array.isArray(data.employees) ? data.employees : [];
+
+      const mapped: OverviewEmployee[] = list.map((item) => ({
+        id: item.id,
+        name: item.name,
+        email: item.email,
+        crm: 'All CRMs',
+        role: item.role || 'Team Member',
+        phone: item.phone ?? null,
+        status: 'Active',
+      }));
+
+      setEmployees(mapped);
+    } catch (err: unknown) {
+      setEmployeeError(
+        err instanceof Error ? err.message : 'Unable to connect to database.'
+      );
+    } finally {
+      setLoadingEmployees(false);
+    }
+  }, []);
 
   useEffect(() => {
     let loggedUser: CurrentUserInfo = {
       name: 'Abhay kumar singh',
       email: 'abhaysingh90061@gmail.com',
       role: 'Super Admin',
-      phone: '+91 90061 77968',
+      phone: '',
     };
 
     try {
@@ -134,91 +182,24 @@ function OverviewContent() {
             name: parsed.name,
             email: parsed.email || 'member@kyvocrm.com',
             role: parsed.role || 'Team Member',
-            phone: parsed.phone || '+91 90061 77968',
+            phone: parsed.phone || '',
           };
         }
       }
     } catch {}
 
     setCurrentUser(loggedUser);
+    fetchEmployeesFromDb();
 
-    try {
-      const savedMembers = localStorage.getItem('kyvo_team_members');
-      const existing: Array<{
-        id?: string;
-        name: string;
-        email: string;
-        crm?: string;
-        role?: string;
-        phone?: string;
-        status?: string;
-      }> = savedMembers ? JSON.parse(savedMembers) : [];
-
-      const exists = existing.some(
-        (m) =>
-          m.email.toLowerCase() === loggedUser.email.toLowerCase() ||
-          m.name.toLowerCase() === loggedUser.name.toLowerCase()
-      );
-
-      const merged = exists
-        ? existing
-        : [
-            {
-              id: `mem-${Date.now()}`,
-              name: loggedUser.name,
-              email: loggedUser.email,
-              crm: 'All CRMs',
-              role: loggedUser.role,
-              phone: loggedUser.phone || '+91 90061 77968',
-              status: 'Active',
-            },
-            ...existing,
-          ];
-
-      localStorage.setItem('kyvo_team_members', JSON.stringify(merged));
-
-      setEmployees(
-        merged.map((m, idx) => ({
-          id: m.id || `ov-emp-${idx}`,
-          name: m.name,
-          email: m.email,
-          crm: m.crm || 'All CRMs',
-          role: m.role || 'Team Member',
-          phone: m.phone || '+91 90061 77968',
-          status: m.status || 'Active',
-        }))
-      );
-
-      setOnboardingList([
-        {
-          id: 'onb-1',
-          name: loggedUser.name,
-          email: loggedUser.email,
-          bucket: 'done',
-        },
-      ]);
-    } catch {
-      setEmployees([
-        {
-          id: 'default-ov-emp',
-          name: loggedUser.name,
-          email: loggedUser.email,
-          crm: 'All CRMs',
-          role: loggedUser.role,
-          phone: loggedUser.phone || '+91 90061 77968',
-          status: 'Active',
-        },
-      ]);
-      setOnboardingList([
-        {
-          id: 'onb-default',
-          name: loggedUser.name,
-          email: loggedUser.email,
-          bucket: 'done',
-        },
-      ]);
-    }
-  }, [activeTab]);
+    setOnboardingList([
+      {
+        id: 'onb-1',
+        name: loggedUser.name,
+        email: loggedUser.email,
+        bucket: 'done',
+      },
+    ]);
+  }, [activeTab, fetchEmployeesFromDb]);
 
   const getInitials = (fullName: string) =>
     fullName
@@ -231,37 +212,150 @@ function OverviewContent() {
 
   const openModal = (
     kind: NonNullable<typeof modalKind>,
-    defaults: [string, string, string, string] = ['', '', '', '']
+    defaults: [string, string, string, string] = ['', '', '', ''],
+    editId: string | null = null
   ) => {
+    setModalError(null);
+    setEditingEmployeeId(editId);
     setF1(defaults[0]);
     setF2(defaults[1]);
     setF3(defaults[2]);
     setF4(defaults[3]);
+    setEmpPassword('');
+    setShowEmpPassword(false);
     setModalKind(kind);
+    setOpenMenuId(null);
   };
 
-  const handleModalSubmit = (e: React.FormEvent) => {
+  const closeModal = () => {
+    setModalKind(null);
+    setEditingEmployeeId(null);
+    setModalError(null);
+    setEmpPassword('');
+    setShowEmpPassword(false);
+  };
+
+  const handleDeleteEmployee = async (emp: OverviewEmployee) => {
+    setOpenMenuId(null);
+    setEmployeeError(null);
+    try {
+      const res = await fetch(`/api/employees/${emp.id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to delete employee.');
+      }
+      setEmployees((prev) => prev.filter((item) => item.id !== emp.id));
+    } catch (err: unknown) {
+      setEmployeeError(
+        err instanceof Error ? err.message : 'Delete failed.'
+      );
+    }
+  };
+
+  const handleModalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f1.trim() || !modalKind) return;
+    setModalError(null);
 
     if (modalKind === 'employee') {
-      const nextMember: OverviewEmployee = {
-        id: `emp-${Date.now()}`,
-        name: f1.trim(),
-        email: f2.trim() || 'member@kyvocrm.com',
-        crm: f3.trim() || 'All CRMs',
-        role: f4.trim() || 'Team Member',
-        phone: '+91 90061 77968',
-        status: 'Active',
-      };
-      setEmployees((prev) => {
-        const updated = [nextMember, ...prev];
-        try {
-          localStorage.setItem('kyvo_team_members', JSON.stringify(updated));
-        } catch {}
-        return updated;
-      });
-    } else if (modalKind === 'task') {
+      if (!editingEmployeeId && empPassword.trim().length < 6) {
+        setModalError('Password must be at least 6 characters.');
+        return;
+      }
+      if (editingEmployeeId && empPassword.trim() && empPassword.trim().length < 6) {
+        setModalError('New password must be at least 6 characters.');
+        return;
+      }
+
+      setSavingEmployee(true);
+      try {
+        if (editingEmployeeId) {
+          const payload: {
+            name: string;
+            email: string;
+            phone: string | null;
+            role: string;
+            password?: string;
+          } = {
+            name: f1.trim(),
+            email: f2.trim(),
+            phone: f3.trim() ? f3.trim() : null,
+            role: f4.trim() || 'Team Member',
+          };
+
+          if (empPassword.trim()) {
+            payload.password = empPassword.trim();
+          }
+
+          const res = await fetch(`/api/employees/${editingEmployeeId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Failed to update employee.');
+          }
+
+          const updatedEmp = data.employee;
+          setEmployees((prev) =>
+            prev.map((item) =>
+              item.id === editingEmployeeId
+                ? {
+                    ...item,
+                    name: updatedEmp.name,
+                    email: updatedEmp.email,
+                    phone: updatedEmp.phone ?? null,
+                    role: updatedEmp.role || 'Team Member',
+                  }
+                : item
+            )
+          );
+        } else {
+          const res = await fetch('/api/employees', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: f1.trim(),
+              email: f2.trim(),
+              phone: f3.trim() ? f3.trim() : null,
+              role: f4.trim() || 'Team Member',
+              password: empPassword.trim(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Failed to add employee.');
+          }
+
+          const createdEmp = data.employee;
+          setEmployees((prev) => [
+            {
+              id: createdEmp.id,
+              name: createdEmp.name,
+              email: createdEmp.email,
+              crm: 'All CRMs',
+              role: createdEmp.role || 'Team Member',
+              phone: createdEmp.phone ?? null,
+              status: 'Active',
+            },
+            ...prev,
+          ]);
+        }
+        closeModal();
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error ? err.message : 'Something went wrong.'
+        );
+      } finally {
+        setSavingEmployee(false);
+      }
+      return;
+    }
+
+    if (modalKind === 'task') {
       setTasks((prev) => [
         {
           id: `tsk-${Date.now()}`,
@@ -288,7 +382,7 @@ function OverviewContent() {
       ]);
     }
 
-    setModalKind(null);
+    closeModal();
   };
 
   const totalUsersCount = employees.length;
@@ -322,11 +416,12 @@ function OverviewContent() {
     { name: 'Project', roles: 2, users: 0, icon: '📊' },
   ];
 
+  let tabContent: React.ReactNode = null;
+
   // 1. OVERVIEW DASHBOARD
   if (activeTab === 'dashboard') {
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
-        {/* Top Dark Banner */}
+    tabContent = (
+      <div className="space-y-6">
         <div className="bg-[#070b18] text-white rounded-3xl p-7 flex flex-wrap items-center justify-between gap-4 shadow-sm">
           <div className="space-y-3">
             <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">
@@ -350,7 +445,6 @@ function OverviewContent() {
           </button>
         </div>
 
-        {/* Get started with KYVO */}
         <div className="bg-gradient-to-r from-white via-[#f7f9ff] to-[#eef3ff] border border-blue-100 rounded-2xl p-5 space-y-3 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
@@ -409,7 +503,6 @@ function OverviewContent() {
           )}
         </div>
 
-        {/* 4 Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between min-h-[150px]">
             <div className="flex items-center justify-between text-sm font-semibold text-slate-700">
@@ -499,7 +592,6 @@ function OverviewContent() {
           </div>
         </div>
 
-        {/* User Growth & Recent Requests */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-5">
             <div className="flex items-center justify-between gap-3">
@@ -563,7 +655,6 @@ function OverviewContent() {
           </div>
         </div>
 
-        {/* Permissions by CRM */}
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
           <div className="flex items-center gap-3">
             <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -607,15 +698,14 @@ function OverviewContent() {
         </div>
       </div>
     );
-  }
-
-  // 2. EMPLOYEES VIEW
-  if (activeTab === 'employees') {
+  } else if (activeTab === 'employees') {
+    // 2. EMPLOYEES VIEW (100% Database-Backed)
     const filteredEmployees = employees
       .filter(
         (emp) =>
           emp.name.toLowerCase().includes(search.toLowerCase()) ||
-          emp.email.toLowerCase().includes(search.toLowerCase())
+          emp.email.toLowerCase().includes(search.toLowerCase()) ||
+          (emp.phone || '').toLowerCase().includes(search.toLowerCase())
       )
       .sort((a, b) =>
         sortOrder === 'asc'
@@ -623,20 +713,21 @@ function OverviewContent() {
           : b.name.localeCompare(a.name)
       );
 
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
+    tabContent = (
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-bold text-slate-900">Employees</h1>
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              onClick={fetchEmployeesFromDb}
               className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
             >
-              ⬇ Export
+              ↻ Refresh
             </button>
             <button
               type="button"
-              onClick={() => openModal('employee', ['', '', 'All CRMs', 'Team Member'])}
+              onClick={() => openModal('employee', ['', '', '', 'Team Member'], null)}
               className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
               <span>+ Add</span>
@@ -644,6 +735,12 @@ function OverviewContent() {
             </button>
           </div>
         </div>
+
+        {employeeError && (
+          <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {employeeError}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <input
@@ -674,7 +771,7 @@ function OverviewContent() {
           </button>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-visible shadow-2xs">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-blue-50/60 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
@@ -687,39 +784,104 @@ function OverviewContent() {
               </tr>
             </thead>
             <tbody>
-              {filteredEmployees.map((emp) => (
-                <tr
-                  key={emp.id}
-                  className="border-b last:border-b-0 text-sm text-slate-700"
-                >
-                  <td className="py-4 px-5">
-                    <div className="flex items-center gap-3">
-                      <span className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
-                        {getInitials(emp.name)}
-                      </span>
-                      <div>
-                        <p className="font-semibold text-slate-900">{emp.name}</p>
-                        <p className="text-xs text-slate-400">{emp.email}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-4 px-5">
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-950 text-white">
-                      {emp.crm}
-                    </span>
-                  </td>
-                  <td className="py-4 px-5">{emp.role}</td>
-                  <td className="py-4 px-5">{emp.phone}</td>
-                  <td className="py-4 px-5">
-                    <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                      {emp.status}
-                    </span>
-                  </td>
-                  <td className="py-4 px-5 text-right text-slate-400 font-bold">
-                    ⋮
+              {loadingEmployees ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-10 px-5 text-center text-xs text-slate-400"
+                  >
+                    Loading employees from database...
                   </td>
                 </tr>
-              ))}
+              ) : filteredEmployees.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-10 px-5 text-center text-xs text-slate-400"
+                  >
+                    No employees found in database.
+                  </td>
+                </tr>
+              ) : (
+                filteredEmployees.map((emp) => (
+                  <tr
+                    key={emp.id}
+                    className="border-b last:border-b-0 text-sm text-slate-700"
+                  >
+                    <td className="py-4 px-5">
+                      <div className="flex items-center gap-3">
+                        <span className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
+                          {getInitials(emp.name)}
+                        </span>
+                        <div>
+                          <p className="font-semibold text-slate-900">
+                            {emp.name}
+                          </p>
+                          <p className="text-xs text-slate-400">{emp.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-5">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-950 text-white">
+                        {emp.crm}
+                      </span>
+                    </td>
+                    <td className="py-4 px-5">{emp.role}</td>
+                    <td className="py-4 px-5">
+                      {emp.phone && emp.phone.trim() ? emp.phone : '—'}
+                    </td>
+                    <td className="py-4 px-5">
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
+                        {emp.status}
+                      </span>
+                    </td>
+                    <td className="py-4 px-5 text-right relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenMenuId((prev) =>
+                            prev === emp.id ? null : emp.id
+                          )
+                        }
+                        className="text-slate-500 hover:text-slate-900 font-bold px-2 py-1 rounded-lg cursor-pointer"
+                        aria-label="Actions"
+                      >
+                        ⋮
+                      </button>
+
+                      {openMenuId === emp.id && (
+                        <div className="absolute right-5 top-12 z-20 w-36 bg-white border border-slate-200 rounded-xl shadow-md py-1 text-left text-xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openModal(
+                                'employee',
+                                [
+                                  emp.name,
+                                  emp.email,
+                                  emp.phone || '',
+                                  emp.role,
+                                ],
+                                emp.id
+                              )
+                            }
+                            className="w-full px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium text-left cursor-pointer"
+                          >
+                            Edit Details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEmployee(emp)}
+                            className="w-full px-3.5 py-2 hover:bg-rose-50 text-rose-600 font-medium text-left cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
 
@@ -742,18 +904,16 @@ function OverviewContent() {
         </div>
       </div>
     );
-  }
-
-  // 3. TASKS VIEW
-  if (activeTab === 'tasks') {
+  } else if (activeTab === 'tasks') {
+    // 3. TASKS VIEW
     const visibleTasks = tasks.filter(
       (t) =>
         (taskScope === 'everyone' || t.scope === taskScope) &&
         t.status === taskStatus
     );
 
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
+    tabContent = (
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Tasks</h1>
@@ -888,10 +1048,8 @@ function OverviewContent() {
         </div>
       </div>
     );
-  }
-
-  // 4. ONBOARDING VIEW
-  if (activeTab === 'onboarding') {
+  } else if (activeTab === 'onboarding') {
+    // 4. ONBOARDING VIEW
     const waitingCount = onboardingList.filter((i) => i.bucket === 'waiting').length;
     const changesCount = onboardingList.filter((i) => i.bucket === 'changes').length;
     const notStartedCount = onboardingList.filter(
@@ -903,8 +1061,8 @@ function OverviewContent() {
       (item) => item.bucket === onboardingBucket
     );
 
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
+    tabContent = (
+      <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Onboarding</h1>
           <p className="text-sm text-slate-500 mt-0.5">
@@ -985,10 +1143,8 @@ function OverviewContent() {
         </div>
       </div>
     );
-  }
-
-  // 5. PERMISSIONS VIEW
-  if (activeTab === 'permissions') {
+  } else if (activeTab === 'permissions') {
+    // 5. PERMISSIONS VIEW
     const filteredRoles = rolesList
       .filter(
         (r) =>
@@ -1002,8 +1158,8 @@ function OverviewContent() {
           : b.role.localeCompare(a.role)
       );
 
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
+    tabContent = (
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -1126,16 +1282,14 @@ function OverviewContent() {
         </div>
       </div>
     );
-  }
-
-  // 6. APPROVALS VIEW
-  if (activeTab === 'approvals') {
+  } else if (activeTab === 'approvals') {
+    // 6. APPROVALS VIEW
     const filteredApprovals = approvals.filter((a) =>
       a.requester.toLowerCase().includes(search.toLowerCase())
     );
 
-    return (
-      <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
+    tabContent = (
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -1204,97 +1358,111 @@ function OverviewContent() {
         </div>
       </div>
     );
+  } else {
+    // 7. ADMIN ACTIVITY VIEW
+    const filteredActivities = activities.filter(
+      (act) =>
+        act.adminName.toLowerCase().includes(search.toLowerCase()) ||
+        act.action.toLowerCase().includes(search.toLowerCase())
+    );
+
+    tabContent = (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Admin Activity</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Changes made by admin accounts. Your own changes and KYVO&apos;s automated ones are not shown.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
+          >
+            All Time 📅
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            placeholder="Search..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-60"
+          />
+          <button
+            type="button"
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
+          >
+            ☷ Filters
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+            }
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
+          >
+            {sortOrder === 'desc' ? 'Newest first ▾' : 'Oldest first ▾'}
+          </button>
+        </div>
+
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="min-h-[290px] flex items-center justify-center p-10 text-center">
+            <p className="text-xs text-slate-400">
+              {filteredActivities.length === 0
+                ? 'No admin activity to show.'
+                : `${filteredActivities.length} activity record(s).`}
+            </p>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <div>
+              Rows per page{' '}
+              <span className="border border-slate-200 rounded-lg px-2 py-1 ml-1 font-medium text-slate-700">
+                10 ▾
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span>
+                {filteredActivities.length === 0
+                  ? '0–0 of 0'
+                  : `1–${filteredActivities.length} of ${filteredActivities.length}`}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-blue-700 text-white font-semibold flex items-center justify-center">
+                1
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  // 7. ADMIN ACTIVITY VIEW
-  const filteredActivities = activities.filter(
-    (act) =>
-      act.adminName.toLowerCase().includes(search.toLowerCase()) ||
-      act.action.toLowerCase().includes(search.toLowerCase())
-  );
-
   return (
-    <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Admin Activity</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Changes made by admin accounts. Your own changes and KYVO&apos;s automated ones are not shown.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
-        >
-          All Time 📅
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="text"
-          placeholder="Search..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-60"
-        />
-        <button
-          type="button"
-          className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-        >
-          ☷ Filters
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
-          }
-          className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-        >
-          {sortOrder === 'desc' ? 'Newest first ▾' : 'Oldest first ▾'}
-        </button>
-      </div>
-
-      <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="min-h-[290px] flex items-center justify-center p-10 text-center">
-          <p className="text-xs text-slate-400">
-            {filteredActivities.length === 0
-              ? 'No admin activity to show.'
-              : `${filteredActivities.length} activity record(s).`}
-          </p>
-        </div>
-
-        <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <div>
-            Rows per page{' '}
-            <span className="border border-slate-200 rounded-lg px-2 py-1 ml-1 font-medium text-slate-700">
-              10 ▾
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span>
-              {filteredActivities.length === 0
-                ? '0–0 of 0'
-                : `1–${filteredActivities.length} of ${filteredActivities.length}`}
-            </span>
-            <span className="w-7 h-7 rounded-lg bg-blue-700 text-white font-semibold flex items-center justify-center">
-              1
-            </span>
-          </div>
-        </div>
-      </div>
+    <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8">
+      {tabContent}
 
       {modalKind && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-slate-900 mb-4 capitalize">
+            <h2 className="text-lg font-bold text-slate-900 mb-4">
               {modalKind === 'employee'
-                ? 'Add Member'
+                ? editingEmployeeId
+                  ? 'Edit Member'
+                  : 'Add Member'
                 : modalKind === 'task'
                   ? 'New Task'
                   : 'Create Permission Role'}
             </h2>
             <form onSubmit={handleModalSubmit} className="space-y-4">
+              {modalError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs px-3 py-2 rounded-xl">
+                  {modalError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   {modalKind === 'employee'
@@ -1311,6 +1479,7 @@ function OverviewContent() {
                   className="w-full border rounded-xl px-3.5 py-2 text-sm"
                 />
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1321,7 +1490,8 @@ function OverviewContent() {
                         : 'Assigned CRM'}
                   </label>
                   <input
-                    type="text"
+                    type={modalKind === 'employee' ? 'email' : 'text'}
+                    required={modalKind === 'employee'}
                     value={f2}
                     onChange={(e) => setF2(e.target.value)}
                     className="w-full border rounded-xl px-3.5 py-2 text-sm"
@@ -1330,19 +1500,21 @@ function OverviewContent() {
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     {modalKind === 'employee'
-                      ? 'CRM'
+                      ? 'Phone Number'
                       : modalKind === 'permission'
                         ? 'Permissions Count'
                         : 'Notes'}
                   </label>
                   <input
                     type="text"
+                    placeholder={modalKind === 'employee' ? '+91 98765 43210' : ''}
                     value={f3}
                     onChange={(e) => setF3(e.target.value)}
                     className="w-full border rounded-xl px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
+
               {modalKind === 'employee' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1356,19 +1528,53 @@ function OverviewContent() {
                   />
                 </div>
               )}
+
+              {modalKind === 'employee' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {editingEmployeeId
+                      ? 'New Password (leave blank to keep unchanged)'
+                      : 'Login Password'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showEmpPassword ? 'text' : 'password'}
+                      required={!editingEmployeeId}
+                      minLength={6}
+                      placeholder={
+                        editingEmployeeId
+                          ? 'Enter new password to reset'
+                          : 'Minimum 6 characters'
+                      }
+                      value={empPassword}
+                      onChange={(e) => setEmpPassword(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 pr-16 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEmpPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-blue-700 cursor-pointer"
+                    >
+                      {showEmpPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setModalKind(null)}
+                  onClick={closeModal}
                   className="px-4 py-2 text-sm border rounded-xl text-slate-700 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-sm font-semibold bg-blue-700 text-white rounded-xl cursor-pointer"
+                  disabled={savingEmployee}
+                  className="px-4 py-2 text-sm font-semibold bg-blue-700 text-white rounded-xl cursor-pointer disabled:opacity-50"
                 >
-                  Save
+                  {savingEmployee ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>
