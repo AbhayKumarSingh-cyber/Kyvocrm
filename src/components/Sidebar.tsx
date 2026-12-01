@@ -2,6 +2,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { getRolePolicy } from '@/lib/permissions';
 
 type MenuItem = {
   label: string;
@@ -218,8 +219,8 @@ function SidebarContent() {
       : pathname;
 
   const [currentUser, setCurrentUser] = useState({
-    name: 'Abhay Kumar Singh',
-    role: 'Super Admin',
+    name: '',
+    role: 'Team Member',
   });
 
   useEffect(() => {
@@ -246,7 +247,7 @@ function SidebarContent() {
   const handleLogout = () => {
     localStorage.removeItem('kyvo_current_user');
     document.cookie = 'kyvo_auth=; path=/; max-age=0';
-    router.push('/login');
+    router.replace('/login');
     router.refresh();
   };
 
@@ -274,7 +275,37 @@ function SidebarContent() {
     activeSectionKey = 'accounts';
   }
 
-  const sections = SIDEBAR_MENUS[activeSectionKey] || SIDEBAR_MENUS.overview;
+  const policy = getRolePolicy(currentUser.role);
+  const rawSections = SIDEBAR_MENUS[activeSectionKey] || SIDEBAR_MENUS.overview;
+
+  // Role-based filtering of sidebar sections & links
+  const sections = rawSections
+    .map((section) => {
+      const filteredItems = section.items.filter((item) => {
+        if (activeSectionKey === 'overview') {
+          if (item.label === 'Employees') return policy.canManageEmployees;
+          if (item.label === 'Onboarding') return policy.canManageOnboarding;
+          if (
+            item.label === 'Permissions' ||
+            item.label === 'Approvals' ||
+            item.label === 'Admin Activity'
+          ) {
+            return policy.canManagePermissions;
+          }
+        }
+
+        if (activeSectionKey === 'hrms' && policy.canViewAttendanceOnly) {
+          return (
+            item.label === 'Attendance' || item.label === 'Back to Overview'
+          );
+        }
+
+        return true;
+      });
+
+      return { ...section, items: filteredItems };
+    })
+    .filter((section) => section.items.length > 0);
 
   const getActiveClasses = () => {
     if (activeSectionKey === 'overview') {
@@ -345,7 +376,7 @@ function SidebarContent() {
           </div>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-900 truncate">
-              {currentUser.name}
+              {currentUser.name || 'Loading...'}
             </p>
             <p className="text-xs text-gray-500 truncate">{currentUser.role}</p>
           </div>

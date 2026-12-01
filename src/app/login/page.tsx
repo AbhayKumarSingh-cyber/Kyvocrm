@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 
 export default function AuthPage() {
   const router = useRouter();
-  const [isSignUp, setIsSignUp] = useState(true);
+  const [isSignUp, setIsSignUp] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Team Member');
@@ -66,30 +66,30 @@ export default function AuthPage() {
           <button
             type="button"
             onClick={() => {
-              setIsSignUp(true);
-              setError('');
-            }}
-            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
-              isSignUp
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            New Member Setup
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setIsSignUp(false);
               setError('');
             }}
-            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
+            className={`py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
               !isSignUp
                 ? 'bg-white text-gray-900 shadow-xs'
                 : 'text-gray-500 hover:text-gray-800'
             }`}
           >
             Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsSignUp(true);
+              setError('');
+            }}
+            className={`py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+              isSignUp
+                ? 'bg-white text-gray-900 shadow-xs'
+                : 'text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            New Member Setup
           </button>
         </div>
 

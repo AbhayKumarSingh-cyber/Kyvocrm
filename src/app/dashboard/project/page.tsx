@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { getRolePolicy } from '@/lib/permissions';
 
 type CurrentUserInfo = {
   name: string;
@@ -29,7 +30,7 @@ type ProjectRecord = {
   team: string;
   runningFor: string;
   sprints: string;
-  status: string;
+  status: 'Active' | 'In Progress' | 'Completed';
   createdAt: string;
 };
 
@@ -51,6 +52,12 @@ type EodReportRecord = {
   isMine: boolean;
 };
 
+const PROJECT_STATUSES: Array<'Active' | 'In Progress' | 'Completed'> = [
+  'Active',
+  'In Progress',
+  'Completed',
+];
+
 function ProjectContent() {
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab') || 'dashboard';
@@ -61,15 +68,15 @@ function ProjectContent() {
   const [selectedPerson, setSelectedPerson] = useState('All people');
 
   const [currentUser, setCurrentUser] = useState<CurrentUserInfo>({
-    name: 'Abhay kumar singh',
-    email: 'abhaysingh90061@gmail.com',
-    role: 'Super Admin',
-    phone: '+91 90061 77968',
+    name: '',
+    email: '',
+    role: 'Team Member',
+    phone: '',
   });
 
   const [employees, setEmployees] = useState<ProjectEmployee[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [tickets, setTickets] = useState<TicketRecord[]>([]);
+  const [tickets] = useState<TicketRecord[]>([]);
   const [eodReports, setEodReports] = useState<EodReportRecord[]>([]);
 
   const [modalType, setModalType] = useState<null | 'project' | 'eod'>(null);
@@ -80,10 +87,10 @@ function ProjectContent() {
 
   useEffect(() => {
     let loggedUser: CurrentUserInfo = {
-      name: 'Abhay kumar singh',
-      email: 'abhaysingh90061@gmail.com',
-      role: 'Super Admin',
-      phone: '+91 90061 77968',
+      name: '',
+      email: '',
+      role: 'Team Member',
+      phone: '',
     };
 
     try {
@@ -95,7 +102,7 @@ function ProjectContent() {
             name: parsed.name,
             email: parsed.email || 'member@kyvocrm.com',
             role: parsed.role || 'Team Member',
-            phone: parsed.phone || '+91 90061 77968',
+            phone: parsed.phone || '—',
           };
         }
       }
@@ -114,6 +121,11 @@ function ProjectContent() {
         status?: string;
       }> = savedMembers ? JSON.parse(savedMembers) : [];
 
+      if (!loggedUser.name) {
+        setEmployees([]);
+        return;
+      }
+
       const exists = existing.some(
         (m) =>
           m.email.toLowerCase() === loggedUser.email.toLowerCase() ||
@@ -128,7 +140,7 @@ function ProjectContent() {
               name: loggedUser.name,
               email: loggedUser.email,
               role: loggedUser.role,
-              phone: loggedUser.phone || '+91 90061 77968',
+              phone: loggedUser.phone || '—',
               status: 'Active',
             },
             ...existing,
@@ -141,30 +153,33 @@ function ProjectContent() {
           id: m.id || `emp-${idx}`,
           name: m.name,
           email: m.email,
-          role: '—',
-          mobile: m.phone || '+91 90061 77968',
+          role: m.role || 'Team Member',
+          mobile: m.phone || '—',
           projectsCount: '—',
           ticketsCount: '—',
           status: m.status || 'Active',
         }))
       );
     } catch {
-      setEmployees([
-        {
-          id: 'default-emp',
-          name: loggedUser.name,
-          email: loggedUser.email,
-          role: '—',
-          mobile: loggedUser.phone || '+91 90061 77968',
-          projectsCount: '—',
-          ticketsCount: '—',
-          status: 'Active',
-        },
-      ]);
+      setEmployees([]);
     }
   }, [activeTab]);
 
-  const firstName = currentUser.name.trim().split(/\s+/)[0] || 'User';
+  const policy = getRolePolicy(currentUser.role);
+  const canManageProjects =
+    policy.canCreateOrDeleteProject || policy.canUpdateProjectStatus;
+
+  const accessibleProjects = canManageProjects
+    ? projects
+    : projects.filter((p) => {
+        const teamLower = p.team.toLowerCase();
+        const nameMatch =
+          currentUser.name && teamLower.includes(currentUser.name.toLowerCase());
+        const emailMatch =
+          currentUser.email &&
+          teamLower.includes(currentUser.email.toLowerCase());
+        return Boolean(nameMatch || emailMatch);
+      });
 
   const getInitials = (fullName: string) =>
     fullName
@@ -173,17 +188,35 @@ function ProjectContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'AK';
+      .slice(0, 2) || 'U';
 
   const openModal = (
     type: 'project' | 'eod',
     defaults: [string, string, string, string] = ['', '', '', '']
   ) => {
+    if (type === 'project' && !policy.canCreateOrDeleteProject) return;
     setF1(defaults[0]);
     setF2(defaults[1]);
     setF3(defaults[2]);
     setF4(defaults[3]);
     setModalType(type);
+  };
+
+  const handleStatusChange = (projectId: string, nextStatus: string) => {
+    if (!policy.canUpdateProjectStatus) return;
+    const validStatus: 'Active' | 'In Progress' | 'Completed' =
+      nextStatus === 'In Progress' || nextStatus === 'Completed'
+        ? nextStatus
+        : 'Active';
+
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, status: validStatus } : p))
+    );
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    if (!policy.canCreateOrDeleteProject) return;
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
   };
 
   const handleModalSubmit = (e: React.FormEvent) => {
@@ -193,6 +226,7 @@ function ProjectContent() {
     const today = new Date().toISOString().split('T')[0];
 
     if (modalType === 'project') {
+      if (!policy.canCreateOrDeleteProject) return;
       const cleanName = f1.trim();
       setProjects((prev) => [
         {
@@ -200,7 +234,7 @@ function ProjectContent() {
           name: cleanName,
           key: f2.trim().toUpperCase() || cleanName.slice(0, 3).toUpperCase(),
           type: f3.trim() || 'Scrum',
-          team: currentUser.name,
+          team: f4.trim() || currentUser.name || 'Team Member',
           runningFor: 'Sprint 1',
           sprints: '1 Active',
           status: 'Active',
@@ -212,7 +246,7 @@ function ProjectContent() {
       setEodReports((prev) => [
         {
           id: Date.now().toString(),
-          member: currentUser.name,
+          member: currentUser.name || 'Member',
           task: f1.trim(),
           ticketsMoved: f2.trim() || '1 ticket moved',
           reportDate: f3.trim() || today,
@@ -239,7 +273,11 @@ function ProjectContent() {
             <h1 className="text-2xl font-bold text-slate-900">
               Project Dashboard
             </h1>
-            <p className="text-sm text-slate-500 mt-0.5">Tuesday 24 November</p>
+            <p className="text-sm text-slate-500 mt-0.5">
+              {canManageProjects
+                ? 'Manage projects, sprints, and delivery progress'
+                : 'Assigned projects and delivery overview'}
+            </p>
           </div>
           <button
             type="button"
@@ -250,7 +288,6 @@ function ProjectContent() {
           </button>
         </div>
 
-        {/* 4 Top Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-4">
@@ -258,12 +295,14 @@ function ProjectContent() {
                 <span className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
                   📊
                 </span>
-                <span>Active Projects</span>
+                <span>
+                  {canManageProjects ? 'Active Projects' : 'Assigned Projects'}
+                </span>
               </span>
               <span className="text-slate-400 text-xs">↗</span>
             </div>
             <div className="text-3xl font-bold text-slate-900">
-              {projects.length}
+              {accessibleProjects.length}
             </div>
           </div>
 
@@ -294,7 +333,7 @@ function ProjectContent() {
             </div>
             <div className="text-2xl font-bold text-slate-900 mb-2">—</div>
             <p className="text-xs text-purple-600">
-              • No tickets resolved in this window yet
+              - No tickets resolved in this window yet
             </p>
           </div>
 
@@ -314,7 +353,6 @@ function ProjectContent() {
           </div>
         </div>
 
-        {/* Bottom 2 Panels */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs flex flex-col">
             <div className="flex items-center gap-3 mb-4">
@@ -326,16 +364,16 @@ function ProjectContent() {
                   Tickets by Status
                 </h2>
                 <p className="text-xs text-slate-400">
-                  {projects.length === 0
+                  {accessibleProjects.length === 0
                     ? 'No projects yet'
-                    : `${projects.length} active project(s)`}
+                    : `${accessibleProjects.length} active project(s)`}
                 </p>
               </div>
             </div>
 
             <div className="flex-1 border border-dashed border-slate-200 rounded-xl flex items-center justify-center p-10 text-center">
               <p className="text-xs text-slate-400">
-                {projects.length === 0
+                {accessibleProjects.length === 0
                   ? 'No projects yet.'
                   : `${tickets.length} ticket(s) logged.`}
               </p>
@@ -368,7 +406,7 @@ function ProjectContent() {
 
   // 2. PROJECTS VIEW
   if (activeTab === 'projects') {
-    const filteredProjects = projects.filter((p) =>
+    const filteredProjects = accessibleProjects.filter((p) =>
       p.name.toLowerCase().includes(search.toLowerCase())
     );
 
@@ -376,9 +414,13 @@ function ProjectContent() {
       <div className="flex-1 bg-[#f4f2fb] min-h-screen p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Projects</h1>
+            <h1 className="text-2xl font-bold text-slate-900">
+              {canManageProjects ? 'Projects' : 'Assigned Projects'}
+            </h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              Create, manage, and monitor all your projects in one place
+              {canManageProjects
+                ? 'Create, manage, update status, and monitor all projects'
+                : 'View projects assigned to you and track delivery'}
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -388,13 +430,17 @@ function ProjectContent() {
             >
               ⬇ Export
             </button>
-            <button
-              type="button"
-              onClick={() => openModal('project', ['', 'PRJ', 'Scrum', ''])}
-              className="bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-            >
-              + Add Project
-            </button>
+            {policy.canCreateOrDeleteProject && (
+              <button
+                type="button"
+                onClick={() =>
+                  openModal('project', ['', 'PRJ', 'Scrum', currentUser.name])
+                }
+                className="bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                + Add Project
+              </button>
+            )}
           </div>
         </div>
 
@@ -437,19 +483,27 @@ function ProjectContent() {
                 <th className="py-3.5 px-5">PROJECT NAME</th>
                 <th className="py-3.5 px-5">KEY</th>
                 <th className="py-3.5 px-5">TYPE</th>
-                <th className="py-3.5 px-5">TEAM</th>
+                <th className="py-3.5 px-5">TEAM / ASSIGNED</th>
                 <th className="py-3.5 px-5">RUNNING FOR</th>
                 <th className="py-3.5 px-5">SPRINTS</th>
                 <th className="py-3.5 px-5">STATUS</th>
+                {canManageProjects && (
+                  <th className="py-3.5 px-5 text-right">ACTION</th>
+                )}
               </tr>
             </thead>
             <tbody>
               {filteredProjects.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-16 text-center">
+                  <td
+                    colSpan={canManageProjects ? 8 : 7}
+                    className="py-16 text-center"
+                  >
                     <div className="text-5xl mb-3">🗂️</div>
                     <p className="text-sm text-slate-400">
-                      No projects match the current filters.
+                      {canManageProjects
+                        ? 'No projects match the current filters.'
+                        : 'No projects assigned to you yet.'}
                     </p>
                   </td>
                 </tr>
@@ -468,10 +522,39 @@ function ProjectContent() {
                     <td className="py-3.5 px-5">{proj.runningFor}</td>
                     <td className="py-3.5 px-5">{proj.sprints}</td>
                     <td className="py-3.5 px-5">
-                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                        {proj.status}
-                      </span>
+                      {policy.canUpdateProjectStatus ? (
+                        <select
+                          value={proj.status}
+                          onChange={(e) =>
+                            handleStatusChange(proj.id, e.target.value)
+                          }
+                          className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer"
+                        >
+                          {PROJECT_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
+                          {proj.status}
+                        </span>
+                      )}
                     </td>
+                    {canManageProjects && (
+                      <td className="py-3.5 px-5 text-right">
+                        {policy.canCreateOrDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProject(proj.id)}
+                            className="text-xs font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -490,7 +573,7 @@ function ProjectContent() {
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Tickets</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              Track and manage leads through your sales stages
+              Track and manage project tickets across your delivery stages
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -512,7 +595,7 @@ function ProjectContent() {
         <div className="min-h-[420px] flex flex-col items-center justify-center text-center">
           <div className="text-6xl mb-4">📋</div>
           <p className="text-sm text-slate-500 max-w-md">
-            {projects.length === 0
+            {accessibleProjects.length === 0
               ? "You aren't assigned to any projects yet, so there are no tickets to show."
               : 'No tickets created yet.'}
           </p>
@@ -538,7 +621,6 @@ function ProjectContent() {
           </p>
         </div>
 
-        {/* 4 Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 flex items-center gap-4 shadow-2xs">
             <span className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
@@ -585,7 +667,6 @@ function ProjectContent() {
           </div>
         </div>
 
-        {/* Search & Sort Controls */}
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="text"
@@ -612,7 +693,6 @@ function ProjectContent() {
           </button>
         </div>
 
-        {/* Employees Table */}
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -643,7 +723,7 @@ function ProjectContent() {
                             {emp.name}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-950 text-white">
-                            {currentUser.role}
+                            {emp.role}
                           </span>
                         </div>
                         <p className="text-xs text-slate-400">{emp.email}</p>
@@ -708,7 +788,9 @@ function ProjectContent() {
         </div>
         <button
           type="button"
-          onClick={() => openModal('eod', ['', '1 ticket moved', '2026-11-24', ''])}
+          onClick={() =>
+            openModal('eod', ['', '1 ticket moved', '2026-12-01', ''])
+          }
           className="bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
         >
           + Log EOD
@@ -816,7 +898,6 @@ function ProjectContent() {
         )}
       </div>
 
-      {/* Modal */}
       {modalType && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
@@ -860,6 +941,20 @@ function ProjectContent() {
                   />
                 </div>
               </div>
+              {modalType === 'project' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Assigned Team / Member
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Rahul Sharma"
+                    value={f4}
+                    onChange={(e) => setF4(e.target.value)}
+                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                  />
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

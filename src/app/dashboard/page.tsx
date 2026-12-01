@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { getRolePolicy } from '@/lib/permissions';
 
 type CurrentUserInfo = {
   name: string;
@@ -80,9 +81,9 @@ function OverviewContent() {
   const activeTab = searchParams.get('tab') || 'dashboard';
 
   const [currentUser, setCurrentUser] = useState<CurrentUserInfo>({
-    name: 'Abhay kumar singh',
-    email: 'abhaysingh90061@gmail.com',
-    role: 'Super Admin',
+    name: '',
+    email: '',
+    role: 'Team Member',
     phone: '',
   });
 
@@ -167,9 +168,9 @@ function OverviewContent() {
 
   useEffect(() => {
     let loggedUser: CurrentUserInfo = {
-      name: 'Abhay kumar singh',
-      email: 'abhaysingh90061@gmail.com',
-      role: 'Super Admin',
+      name: '',
+      email: '',
+      role: 'Team Member',
       phone: '',
     };
 
@@ -191,15 +192,24 @@ function OverviewContent() {
     setCurrentUser(loggedUser);
     fetchEmployeesFromDb();
 
-    setOnboardingList([
-      {
-        id: 'onb-1',
-        name: loggedUser.name,
-        email: loggedUser.email,
-        bucket: 'done',
-      },
-    ]);
+    if (loggedUser.name) {
+      setOnboardingList([
+        {
+          id: 'onb-1',
+          name: loggedUser.name,
+          email: loggedUser.email,
+          bucket: 'done',
+        },
+      ]);
+    }
   }, [activeTab, fetchEmployeesFromDb]);
+
+  const policy = getRolePolicy(currentUser.role);
+
+  // Hide Super Admin accounts from regular Employees list when policy.canSeeSuperAdmins is false
+  const visibleEmployees = policy.canSeeSuperAdmins
+    ? employees
+    : employees.filter((e) => e.role.trim().toLowerCase() !== 'super admin');
 
   const getInitials = (fullName: string) =>
     fullName
@@ -208,13 +218,16 @@ function OverviewContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'AK';
+      .slice(0, 2) || 'U';
 
   const openModal = (
     kind: NonNullable<typeof modalKind>,
     defaults: [string, string, string, string] = ['', '', '', ''],
     editId: string | null = null
   ) => {
+    if (kind === 'employee' && !policy.canManageEmployees) return;
+    if (kind === 'permission' && !policy.canManagePermissions) return;
+
     setModalError(null);
     setEditingEmployeeId(editId);
     setF1(defaults[0]);
@@ -236,6 +249,7 @@ function OverviewContent() {
   };
 
   const handleDeleteEmployee = async (emp: OverviewEmployee) => {
+    if (!policy.canManageEmployees) return;
     setOpenMenuId(null);
     setEmployeeError(null);
     try {
@@ -260,6 +274,8 @@ function OverviewContent() {
     setModalError(null);
 
     if (modalKind === 'employee') {
+      if (!policy.canManageEmployees) return;
+
       if (!editingEmployeeId && empPassword.trim().length < 6) {
         setModalError('Password must be at least 6 characters.');
         return;
@@ -360,7 +376,7 @@ function OverviewContent() {
         {
           id: `tsk-${Date.now()}`,
           title: f1.trim(),
-          assignee: f2.trim() || currentUser.name,
+          assignee: f2.trim() || currentUser.name || 'Team Member',
           scope: taskScope,
           status: 'open',
           dayFilter,
@@ -368,6 +384,7 @@ function OverviewContent() {
         ...prev,
       ]);
     } else if (modalKind === 'permission') {
+      if (!policy.canManagePermissions) return;
       setRolesList((prev) => [
         {
           id: `rol-${Date.now()}`,
@@ -385,14 +402,17 @@ function OverviewContent() {
     closeModal();
   };
 
-  const totalUsersCount = employees.length;
-  const superAdminCount = employees.filter(
-    (e) => e.role.toLowerCase() === 'super admin'
+  const totalUsersCount = visibleEmployees.length;
+  const superAdminCount = policy.canSeeSuperAdmins
+    ? employees.filter((e) => e.role.trim().toLowerCase() === 'super admin').length
+    : 0;
+  const adminCount = visibleEmployees.filter(
+    (e) => e.role.trim().toLowerCase() === 'admin'
   ).length;
-  const adminCount = employees.filter(
-    (e) => e.role.toLowerCase() === 'admin'
-  ).length;
-  const standardUserCount = Math.max(0, totalUsersCount - superAdminCount - adminCount);
+  const standardUserCount = Math.max(
+    0,
+    totalUsersCount - superAdminCount - adminCount
+  );
 
   const completedTasksCount = tasks.filter((t) => t.status === 'done').length;
 
@@ -408,13 +428,41 @@ function OverviewContent() {
     'Invite employees for onboarding',
   ];
 
-  const crmPermissionCards = [
-    { name: 'Hiring', roles: 2, users: 0, icon: '👥' },
-    { name: 'HRMS', roles: 2, users: 0, icon: '📋' },
-    { name: 'Sales', roles: 2, users: 0, icon: '📈' },
-    { name: 'Accounts', roles: 2, users: 0, icon: '🧾' },
-    { name: 'Project', roles: 2, users: 0, icon: '📊' },
+  // Dynamic CRM role & user counts from rolesList and employees
+  const crmModulesMeta = [
+    { name: 'Hiring', icon: '👥', keywords: ['hiring', 'hr'] },
+    { name: 'HRMS', icon: '📋', keywords: ['hrms', 'hr'] },
+    { name: 'Sales', icon: '📈', keywords: ['sales'] },
+    { name: 'Accounts', icon: '🧾', keywords: ['accounts', 'accountant', 'billing', 'finance'] },
+    { name: 'Project', icon: '📊', keywords: ['project', 'pm', 'developer', 'engineer', 'team member'] },
   ];
+
+  const crmPermissionCards = crmModulesMeta.map((mod) => {
+    const singularName = mod.name.toLowerCase().replace(/s$/, '');
+    const matchedRoles = rolesList.filter((r) => {
+      const crmLower = r.crm.toLowerCase();
+      return crmLower.includes(mod.name.toLowerCase()) || crmLower.includes(singularName);
+    });
+
+    const matchedUsers = visibleEmployees.filter((emp) => {
+      const roleText = (emp.role || '').toLowerCase();
+      return (
+        roleText === 'super admin' ||
+        mod.keywords.some((kw) => roleText.includes(kw))
+      );
+    });
+
+    return {
+      name: mod.name,
+      roles: matchedRoles.length,
+      users: matchedUsers.length,
+      icon: mod.icon,
+    };
+  });
+
+  const getCrmUserCount = (label: string) =>
+    crmPermissionCards.find((c) => c.name.toLowerCase().startsWith(label.toLowerCase()))
+      ?.users ?? 0;
 
   let tabContent: React.ReactNode = null;
 
@@ -428,11 +476,11 @@ function OverviewContent() {
               WINDING DOWN FOR THE DAY
             </p>
             <h1 className="text-3xl font-bold tracking-tight">
-              Good evening, {currentUser.name}
+              Good evening, {currentUser.name || 'Member'}
             </h1>
             <div className="inline-flex items-center gap-2 bg-white/10 text-slate-200 text-xs font-medium px-3.5 py-1.5 rounded-full">
               <span>📅</span>
-              <span>Tuesday 24 November</span>
+              <span>Tuesday 1 December</span>
             </div>
           </div>
 
@@ -527,10 +575,14 @@ function OverviewContent() {
               <span>Users by Type</span>
             </div>
             <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between text-slate-700">
-                <span>Super Admin</span>
-                <span className="font-bold text-slate-900">{superAdminCount}</span>
-              </div>
+              {policy.canSeeSuperAdmins && (
+                <div className="flex items-center justify-between text-slate-700">
+                  <span>Super Admin</span>
+                  <span className="font-bold text-slate-900">
+                    {superAdminCount}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-slate-500">
                 <span>Admin</span>
                 <span className="font-semibold text-slate-700">{adminCount}</span>
@@ -554,19 +606,27 @@ function OverviewContent() {
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center justify-between text-slate-600">
                 <span>Hiring</span>
-                <span className="font-semibold text-slate-900">1</span>
+                <span className="font-semibold text-slate-900">
+                  {getCrmUserCount('Hiring')}
+                </span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
                 <span>HRMS</span>
-                <span className="font-semibold text-slate-900">1</span>
+                <span className="font-semibold text-slate-900">
+                  {getCrmUserCount('HRMS')}
+                </span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
                 <span>Sales</span>
-                <span className="font-semibold text-slate-900">1</span>
+                <span className="font-semibold text-slate-900">
+                  {getCrmUserCount('Sales')}
+                </span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
                 <span>Projects</span>
-                <span className="font-semibold text-slate-900">1</span>
+                <span className="font-semibold text-slate-900">
+                  {getCrmUserCount('Project')}
+                </span>
               </div>
             </div>
           </div>
@@ -623,7 +683,7 @@ function OverviewContent() {
             </div>
 
             <div className="flex items-center gap-3 text-xs">
-              <span className="w-8 text-slate-400">Nov</span>
+              <span className="w-8 text-slate-400">Dec</span>
               <div className="flex-1 h-2 bg-blue-600 rounded-full" />
               <span className="font-bold text-slate-800">{totalUsersCount}</span>
             </div>
@@ -699,8 +759,8 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'employees') {
-    // 2. EMPLOYEES VIEW (100% Database-Backed)
-    const filteredEmployees = employees
+    // 2. EMPLOYEES VIEW (100% Database-Backed & Role-Filtered)
+    const filteredEmployees = visibleEmployees
       .filter(
         (emp) =>
           emp.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -725,14 +785,18 @@ function OverviewContent() {
             >
               ↻ Refresh
             </button>
-            <button
-              type="button"
-              onClick={() => openModal('employee', ['', '', '', 'Team Member'], null)}
-              className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
-            >
-              <span>+ Add</span>
-              <span>▾</span>
-            </button>
+            {policy.canManageEmployees && (
+              <button
+                type="button"
+                onClick={() =>
+                  openModal('employee', ['', '', '', 'Team Member'], null)
+                }
+                className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>+ Add</span>
+                <span>▾</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -836,47 +900,51 @@ function OverviewContent() {
                       </span>
                     </td>
                     <td className="py-4 px-5 text-right relative">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenMenuId((prev) =>
-                            prev === emp.id ? null : emp.id
-                          )
-                        }
-                        className="text-slate-500 hover:text-slate-900 font-bold px-2 py-1 rounded-lg cursor-pointer"
-                        aria-label="Actions"
-                      >
-                        ⋮
-                      </button>
-
-                      {openMenuId === emp.id && (
-                        <div className="absolute right-5 top-12 z-20 w-36 bg-white border border-slate-200 rounded-xl shadow-md py-1 text-left text-xs">
+                      {policy.canManageEmployees && (
+                        <>
                           <button
                             type="button"
                             onClick={() =>
-                              openModal(
-                                'employee',
-                                [
-                                  emp.name,
-                                  emp.email,
-                                  emp.phone || '',
-                                  emp.role,
-                                ],
-                                emp.id
+                              setOpenMenuId((prev) =>
+                                prev === emp.id ? null : emp.id
                               )
                             }
-                            className="w-full px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium text-left cursor-pointer"
+                            className="text-slate-500 hover:text-slate-900 font-bold px-2 py-1 rounded-lg cursor-pointer"
+                            aria-label="Actions"
                           >
-                            Edit Details
+                            ⋮
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEmployee(emp)}
-                            className="w-full px-3.5 py-2 hover:bg-rose-50 text-rose-600 font-medium text-left cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
+
+                          {openMenuId === emp.id && (
+                            <div className="absolute right-5 top-12 z-20 w-36 bg-white border border-slate-200 rounded-xl shadow-md py-1 text-left text-xs">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openModal(
+                                    'employee',
+                                    [
+                                      emp.name,
+                                      emp.email,
+                                      emp.phone || '',
+                                      emp.role,
+                                    ],
+                                    emp.id
+                                  )
+                                }
+                                className="w-full px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium text-left cursor-pointer"
+                              >
+                                Edit Details
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteEmployee(emp)}
+                                className="w-full px-3.5 py-2 hover:bg-rose-50 text-rose-600 font-medium text-left cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                   </tr>
@@ -923,7 +991,9 @@ function OverviewContent() {
           </div>
           <button
             type="button"
-            onClick={() => openModal('task', ['', currentUser.name, '', ''])}
+            onClick={() =>
+              openModal('task', ['', currentUser.name || 'Member', '', ''])
+            }
             className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
             + New task
@@ -1169,13 +1239,15 @@ function OverviewContent() {
               Manage roles, permissions, and user access controls across your team hierarchy
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => openModal('permission', ['', 'Sales', '15', ''])}
-            className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-          >
-            + Create Permission
-          </button>
+          {policy.canManagePermissions && (
+            <button
+              type="button"
+              onClick={() => openModal('permission', ['', 'Sales', '15', ''])}
+              className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              + Create Permission
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

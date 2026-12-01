@@ -1,45 +1,93 @@
 'use client';
-import React, { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import React, { useState, useEffect, useRef } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { canAccessPath, getRolePolicy, ModuleKey } from '@/lib/permissions';
 
-const TOP_TABS = [
-  { label: 'Overview', href: '/dashboard' },
-  { label: 'Hiring', href: '/dashboard/hiring' },
-  { label: 'HRMS', href: '/dashboard/hrms' },
-  { label: 'Sales', href: '/dashboard/sales' },
-  { label: 'Project', href: '/dashboard/project' },
-  { label: 'Accounts', href: '/billing/revenue' },
+const TOP_TABS: Array<{ key: ModuleKey; label: string; href: string }> = [
+  { key: 'overview', label: 'Overview', href: '/dashboard' },
+  { key: 'hiring', label: 'Hiring', href: '/dashboard/hiring' },
+  { key: 'hrms', label: 'HRMS', href: '/dashboard/hrms' },
+  { key: 'sales', label: 'Sales', href: '/dashboard/sales' },
+  { key: 'project', label: 'Project', href: '/dashboard/project' },
+  { key: 'accounts', label: 'Accounts', href: '/billing/revenue' },
 ];
 
 export default function Header() {
   const pathname = usePathname();
+  const router = useRouter();
+  const menuRef = useRef<HTMLDivElement>(null);
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState({
-    name: 'Abhay Kumar Singh',
-    role: 'Super Admin',
+    name: '',
+    email: '',
+    role: 'Team Member',
   });
 
   useEffect(() => {
     const syncUser = () => {
       const saved = localStorage.getItem('kyvo_current_user');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (parsed?.name) {
-            setCurrentUser({
-              name: parsed.name,
-              role: parsed.role || 'Team Member',
-            });
-          }
-        } catch {}
+      if (!saved) {
+        document.cookie = 'kyvo_auth=; path=/; max-age=0';
+        router.replace('/login');
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(saved);
+        if (!parsed?.name) {
+          document.cookie = 'kyvo_auth=; path=/; max-age=0';
+          router.replace('/login');
+          return;
+        }
+
+        const userRole = parsed.role || 'Team Member';
+        setCurrentUser({
+          name: parsed.name,
+          email: parsed.email || '',
+          role: userRole,
+        });
+
+        // Agar user kisi unauthorized module ka URL khol le toh redirect karein
+        if (!canAccessPath(userRole, pathname)) {
+          const policy = getRolePolicy(userRole);
+          router.replace(policy.defaultHome);
+        }
+      } catch {
+        localStorage.removeItem('kyvo_current_user');
+        document.cookie = 'kyvo_auth=; path=/; max-age=0';
+        router.replace('/login');
       }
     };
 
     syncUser();
     window.addEventListener('storage', syncUser);
     return () => window.removeEventListener('storage', syncUser);
-  }, [pathname]);
+  }, [pathname, router]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem('kyvo_current_user');
+    document.cookie = 'kyvo_auth=; path=/; max-age=0';
+    setMenuOpen(false);
+    router.replace('/login');
+    router.refresh();
+  };
+
+  const policy = getRolePolicy(currentUser.role);
+  const visibleTabs = TOP_TABS.filter((tab) =>
+    policy.allowedModules.includes(tab.key)
+  );
 
   const initials = currentUser.name
     .split(' ')
@@ -51,9 +99,9 @@ export default function Header() {
 
   return (
     <header className="h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between gap-4">
-      {/* Top Navigation Tabs */}
+      {/* Top Navigation Tabs (Filtered by Role) */}
       <nav className="flex items-center gap-2 overflow-x-auto">
-        {TOP_TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const isActive =
             tab.href === '/dashboard'
               ? pathname === '/dashboard'
@@ -93,16 +141,45 @@ export default function Header() {
           🔔
         </button>
 
-        <div className="flex items-center gap-2.5 pl-1">
-          <div className="w-9 h-9 rounded-full bg-amber-400 text-black font-bold text-xs flex items-center justify-center shrink-0">
-            {initials || 'AK'}
-          </div>
-          <div className="leading-tight">
-            <p className="text-sm font-semibold text-gray-900">
-              {currentUser.name}
-            </p>
-            <p className="text-xs text-gray-500">{currentUser.role}</p>
-          </div>
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer text-left"
+          >
+            <div className="w-9 h-9 rounded-full bg-amber-400 text-black font-bold text-xs flex items-center justify-center shrink-0">
+              {initials || 'U'}
+            </div>
+            <div className="leading-tight">
+              <p className="text-sm font-semibold text-gray-900">
+                {currentUser.name || 'Loading...'}
+              </p>
+              <p className="text-xs text-gray-500">{currentUser.role}</p>
+            </div>
+            <span className="text-xs text-gray-400 ml-0.5">▾</span>
+          </button>
+
+          {menuOpen && (
+            <div className="absolute right-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 z-50">
+              {currentUser.email && (
+                <div className="px-3.5 py-2 border-b border-gray-100">
+                  <p className="text-xs font-semibold text-gray-900 truncate">
+                    {currentUser.name}
+                  </p>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    {currentUser.email}
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              >
+                Sign Out / Logout
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>
