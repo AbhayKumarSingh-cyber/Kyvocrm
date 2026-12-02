@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 type CurrentUserInfo = {
@@ -20,15 +20,26 @@ type MemberRecord = {
   crm: string;
 };
 
+type LeadStage =
+  | 'New Leads'
+  | 'Qualified'
+  | 'Proposal'
+  | 'Negotiation'
+  | 'Won'
+  | 'Lost';
+
 type LeadItem = {
   id: string;
   name: string;
-  email: string;
-  phone: string;
-  source: string;
-  stage: 'New Leads' | 'Qualified' | 'Proposal' | 'Negotiation' | 'Won' | 'Dropped';
-  priority: 'High' | 'Medium' | 'Low';
-  temperature: 'Hot' | 'Warm' | 'Cold';
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  value: number;
+  stage: LeadStage;
+  source: string | null;
+  assignedTo: string | null;
+  notes: string | null;
+  nextFollowUp: string | null;
   createdAt: string;
 };
 
@@ -70,6 +81,30 @@ type FollowUpRecord = {
   status: string;
 };
 
+const PIPELINE_STAGES: Array<{
+  title: 'New Leads' | 'Qualified' | 'Proposal' | 'Negotiation';
+  dotColor: string;
+}> = [
+  { title: 'New Leads', dotColor: 'bg-blue-500' },
+  { title: 'Qualified', dotColor: 'bg-purple-500' },
+  { title: 'Proposal', dotColor: 'bg-amber-500' },
+  { title: 'Negotiation', dotColor: 'bg-orange-500' },
+];
+
+function normalizeLeadStage(stage?: string | null): LeadStage {
+  const valid: LeadStage[] = [
+    'New Leads',
+    'Qualified',
+    'Proposal',
+    'Negotiation',
+    'Won',
+    'Lost',
+  ];
+  if (!stage) return 'New Leads';
+  const found = valid.find((s) => s.toLowerCase() === stage.trim().toLowerCase());
+  return found || 'New Leads';
+}
+
 function SalesContent() {
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab') || 'dashboard';
@@ -87,6 +122,11 @@ function SalesContent() {
 
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [leads, setLeads] = useState<LeadItem[]>([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const [savingLead, setSavingLead] = useState(false);
+  const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
+
   const [partners, setPartners] = useState<PartnerRecord[]>([]);
   const [proposals, setProposals] = useState<ProposalRecord[]>([]);
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
@@ -100,6 +140,53 @@ function SalesContent() {
   const [f2, setF2] = useState('');
   const [f3, setF3] = useState('');
   const [f4, setF4] = useState('');
+  const [leadCompany, setLeadCompany] = useState('');
+  const [leadValue, setLeadValue] = useState('');
+  const [leadSource, setLeadSource] = useState('Website');
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const fetchLeadsFromDb = useCallback(async () => {
+    setLoadingLeads(true);
+    setLeadError(null);
+    try {
+      const res = await fetch('/api/leads', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load leads.');
+      }
+
+      const rawList: Array<Record<string, unknown>> = Array.isArray(data.leads)
+        ? data.leads
+        : [];
+
+      const mapped: LeadItem[] = rawList.map((item) => ({
+        id: String(item.id),
+        name: String(item.name || 'Unnamed Lead'),
+        company: typeof item.company === 'string' ? item.company : null,
+        email: typeof item.email === 'string' ? item.email : null,
+        phone: typeof item.phone === 'string' ? item.phone : null,
+        value: typeof item.value === 'number' ? item.value : Number(item.value) || 0,
+        stage: normalizeLeadStage(typeof item.stage === 'string' ? item.stage : 'New Leads'),
+        source: typeof item.source === 'string' ? item.source : 'Website',
+        assignedTo: typeof item.assignedTo === 'string' ? item.assignedTo : null,
+        notes: typeof item.notes === 'string' ? item.notes : null,
+        nextFollowUp:
+          typeof item.nextFollowUp === 'string' ? item.nextFollowUp : null,
+        createdAt:
+          typeof item.createdAt === 'string'
+            ? item.createdAt
+            : new Date().toISOString(),
+      }));
+
+      setLeads(mapped);
+    } catch (err: unknown) {
+      setLeadError(
+        err instanceof Error ? err.message : 'Unable to fetch leads from database.'
+      );
+    } finally {
+      setLoadingLeads(false);
+    }
+  }, []);
 
   useEffect(() => {
     let loggedUser: CurrentUserInfo = {
@@ -125,6 +212,7 @@ function SalesContent() {
     } catch {}
 
     setCurrentUser(loggedUser);
+    fetchLeadsFromDb();
 
     try {
       const savedMembers = localStorage.getItem('kyvo_team_members');
@@ -166,7 +254,7 @@ function SalesContent() {
         },
       ]);
     }
-  }, [activeTab]);
+  }, [activeTab, fetchLeadsFromDb]);
 
   const firstName = currentUser.name.trim().split(/\s+/)[0] || 'User';
 
@@ -183,41 +271,124 @@ function SalesContent() {
     type: NonNullable<typeof modalType>,
     defaults: [string, string, string, string] = ['', '', '', '']
   ) => {
+    setModalError(null);
     setF1(defaults[0]);
     setF2(defaults[1]);
     setF3(defaults[2]);
     setF4(defaults[3]);
+    setLeadCompany('');
+    setLeadValue('');
+    setLeadSource('Website');
     setModalType(type);
   };
 
-  const handleModalSubmit = (e: React.FormEvent) => {
+  const handleStageChange = async (leadId: string, nextStage: LeadStage) => {
+    setUpdatingLeadId(leadId);
+    setLeadError(null);
+    try {
+      const res = await fetch(`/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: nextStage }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to update lead stage.');
+      }
+
+      const updatedStage = normalizeLeadStage(data.lead?.stage || nextStage);
+      setLeads((prev) =>
+        prev.map((item) =>
+          item.id === leadId ? { ...item, stage: updatedStage } : item
+        )
+      );
+    } catch (err: unknown) {
+      setLeadError(
+        err instanceof Error ? err.message : 'Unable to update lead stage.'
+      );
+    } finally {
+      setUpdatingLeadId(null);
+    }
+  };
+
+  const handleDeleteLead = async (leadId: string) => {
+    setUpdatingLeadId(leadId);
+    setLeadError(null);
+    try {
+      const res = await fetch(`/api/leads/${leadId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to delete lead.');
+      }
+      setLeads((prev) => prev.filter((item) => item.id !== leadId));
+    } catch (err: unknown) {
+      setLeadError(
+        err instanceof Error ? err.message : 'Unable to delete lead.'
+      );
+    } finally {
+      setUpdatingLeadId(null);
+    }
+  };
+
+  const handleModalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f1.trim() || !modalType) return;
+    setModalError(null);
 
     const today = new Date().toISOString().split('T')[0];
 
     if (modalType === 'lead') {
-      const stageVal = (
-        ['New Leads', 'Qualified', 'Proposal', 'Negotiation', 'Won', 'Dropped'].includes(f3)
-          ? f3
-          : 'New Leads'
-      ) as LeadItem['stage'];
+      const stageVal = normalizeLeadStage(f3 || 'New Leads');
+      setSavingLead(true);
+      try {
+        const res = await fetch('/api/leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: f1.trim(),
+            company: leadCompany.trim() || null,
+            email: f2.trim() || null,
+            phone: f4.trim() || null,
+            value: Number(leadValue) || 0,
+            stage: stageVal,
+            source: leadSource.trim() || 'Website',
+            assignedTo: currentUser.name || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to save lead.');
+        }
 
-      setLeads((prev) => [
-        {
-          id: Date.now().toString(),
-          name: f1.trim(),
-          email: f2.trim() || 'lead@example.com',
-          phone: f4.trim() || '+91 98000 00000',
-          source: 'Inbound',
-          stage: stageVal,
-          priority: 'High',
-          temperature: 'Hot',
-          createdAt: today,
-        },
-        ...prev,
-      ]);
-    } else if (modalType === 'partner') {
+        const created = data.lead;
+        const newLead: LeadItem = {
+          id: String(created.id),
+          name: String(created.name),
+          company: created.company ? String(created.company) : null,
+          email: created.email ? String(created.email) : null,
+          phone: created.phone ? String(created.phone) : null,
+          value: Number(created.value) || 0,
+          stage: normalizeLeadStage(created.stage),
+          source: created.source ? String(created.source) : 'Website',
+          assignedTo: created.assignedTo ? String(created.assignedTo) : null,
+          notes: created.notes ? String(created.notes) : null,
+          nextFollowUp: created.nextFollowUp ? String(created.nextFollowUp) : null,
+          createdAt: created.createdAt || new Date().toISOString(),
+        };
+
+        setLeads((prev) => [newLead, ...prev]);
+        setModalType(null);
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error ? err.message : 'Failed to create lead.'
+        );
+      } finally {
+        setSavingLead(false);
+      }
+      return;
+    }
+
+    if (modalType === 'partner') {
       setPartners((prev) => [
         {
           id: Date.now().toString(),
@@ -272,19 +443,213 @@ function SalesContent() {
     setModalType(null);
   };
 
+  const renderSharedModal = () => {
+    if (!modalType) return null;
+
+    return (
+      <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+        <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
+          <h2 className="text-lg font-bold text-slate-900 mb-4">
+            {modalType === 'lead'
+              ? 'Add New Lead'
+              : modalType === 'partner'
+                ? 'Add Partner'
+                : modalType === 'proposal'
+                  ? 'Add Proposal'
+                  : modalType === 'campaign'
+                    ? 'New Campaign'
+                    : 'Create Follow Up'}
+          </h2>
+          <form onSubmit={handleModalSubmit} className="space-y-4">
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs px-3 py-2 rounded-xl">
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                {modalType === 'lead' ? 'Lead Name' : 'Name / Title'}
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={modalType === 'lead' ? 'e.g. Rahul Sharma' : ''}
+                value={f1}
+                onChange={(e) => setF1(e.target.value)}
+                className="w-full border rounded-xl px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            {modalType === 'lead' ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="rahul@company.com"
+                      value={f2}
+                      onChange={(e) => setF2(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Phone Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="+91 98765 43210"
+                      value={f4}
+                      onChange={(e) => setF4(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Company
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Optional"
+                      value={leadCompany}
+                      onChange={(e) => setLeadCompany(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Deal Value (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="50000"
+                      value={leadValue}
+                      onChange={(e) => setLeadValue(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Pipeline Stage
+                    </label>
+                    <select
+                      value={f3 || 'New Leads'}
+                      onChange={(e) => setF3(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm bg-white"
+                    >
+                      <option value="New Leads">New Leads</option>
+                      <option value="Qualified">Qualified</option>
+                      <option value="Proposal">Proposal</option>
+                      <option value="Negotiation">Negotiation</option>
+                      <option value="Won">Won</option>
+                      <option value="Lost">Lost</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Lead Source
+                    </label>
+                    <select
+                      value={leadSource}
+                      onChange={(e) => setLeadSource(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm bg-white"
+                    >
+                      <option value="Website">Website</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="Referral">Referral</option>
+                      <option value="Cold Outreach">Cold Outreach</option>
+                      <option value="Campaign">Campaign</option>
+                    </select>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Email / Type / Date
+                    </label>
+                    <input
+                      type="text"
+                      value={f2}
+                      onChange={(e) => setF2(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Stage / Sent / Due
+                    </label>
+                    <input
+                      type="text"
+                      value={f3}
+                      onChange={(e) => setF3(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Phone / File
+                  </label>
+                  <input
+                    type="text"
+                    value={f4}
+                    onChange={(e) => setF4(e.target.value)}
+                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalType(null);
+                  setModalError(null);
+                }}
+                className="px-4 py-2 text-sm border rounded-xl text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingLead}
+                className="px-4 py-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                {savingLead ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  };
+
   // 1. SALES DASHBOARD
   if (activeTab === 'dashboard') {
     const activeLeadsCount = leads.filter(
-      (l) => l.stage !== 'Won' && l.stage !== 'Dropped'
+      (l) => l.stage !== 'Won' && l.stage !== 'Lost'
     ).length;
-    const wonLeadsCount = leads.filter((l) => l.stage === 'Won').length;
-    const droppedLeadsCount = leads.filter((l) => l.stage === 'Dropped').length;
+    const wonLeads = leads.filter((l) => l.stage === 'Won');
+    const wonLeadsCount = wonLeads.length;
+    const wonRevenue = wonLeads.reduce((sum, l) => sum + (Number(l.value) || 0), 0);
+    const droppedLeadsCount = leads.filter((l) => l.stage === 'Lost').length;
     const individualCount = partners.filter((p) => p.type === 'Individual').length;
     const companyCount = partners.filter((p) => p.type === 'Company').length;
-
-    const highCount = leads.filter((l) => l.priority === 'High').length;
-    const mediumCount = leads.filter((l) => l.priority === 'Medium').length;
-    const lowCount = leads.filter((l) => l.priority === 'Low').length;
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8 space-y-6">
@@ -293,15 +658,26 @@ function SalesContent() {
             <h1 className="text-2xl font-bold text-slate-900">
               Good evening, {firstName}
             </h1>
-            <p className="text-sm text-slate-500 mt-0.5">Tuesday 24 November</p>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Live Sales Pipeline &amp; Lead Overview
+            </p>
           </div>
-          <button
-            type="button"
-            className="bg-white border border-slate-200 text-slate-800 text-sm font-medium px-4 py-2 rounded-xl shadow-2xs flex items-center gap-2"
-          >
-            <span>All Time</span>
-            <span>📅</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={fetchLeadsFromDb}
+              className="bg-white border border-slate-200 text-slate-800 text-sm font-medium px-4 py-2 rounded-xl shadow-2xs cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('lead', ['', '', 'New Leads', ''])}
+              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs cursor-pointer"
+            >
+              + New Lead
+            </button>
+          </div>
         </div>
 
         {/* 5 Top Metric Cards */}
@@ -334,6 +710,9 @@ function SalesContent() {
             <div className="text-3xl font-bold text-slate-900">
               {wonLeadsCount}
             </div>
+            <p className="text-xs text-emerald-700 font-semibold mt-2">
+              ₹{wonRevenue.toLocaleString('en-IN')} won value
+            </p>
           </div>
 
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
@@ -342,7 +721,7 @@ function SalesContent() {
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
                   🔽
                 </span>
-                <span>Dropped Leads</span>
+                <span>Lost / Dropped</span>
               </span>
               <span className="text-slate-400 text-xs">↗</span>
             </div>
@@ -365,7 +744,7 @@ function SalesContent() {
               {partners.length}
             </div>
             <p className="text-xs text-slate-400">
-              • Individual {individualCount} · Company {companyCount}
+              Individual {individualCount} · Company {companyCount}
             </p>
           </div>
 
@@ -375,129 +754,126 @@ function SalesContent() {
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
                   📣
                 </span>
-                <span>Active Campaigns</span>
+                <span>Total Leads</span>
               </span>
               <span className="text-slate-400 text-xs">↗</span>
             </div>
             <div className="text-3xl font-bold text-slate-900 mb-2">
-              {campaigns.length}
+              {leads.length}
             </div>
             <p className="text-xs text-slate-400">
-              of {campaigns.length} total
+              {campaigns.length} active campaign(s)
             </p>
           </div>
         </div>
 
-        {/* Leads by Priority & Leads by Temperature */}
+        {/* Stage Breakdown & Recent Leads */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
-                  📈
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Leads by Priority
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    How urgent the pipeline is
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700">
-                  All Time ▾
-                </span>
-                <span className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700">
-                  Pipeline →
-                </span>
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
+                📈
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Pipeline Stage Summary
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Live lead distribution across stages
+                </p>
               </div>
             </div>
 
-            <div className="space-y-4 text-xs">
-              <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-slate-600 font-medium">High</span>
-                  <span className="font-semibold text-slate-800">
-                    {highCount}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-100" />
-              </div>
-              <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-slate-600 font-medium">Medium</span>
-                  <span className="font-semibold text-slate-800">
-                    {mediumCount}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-100" />
-              </div>
-              <div>
-                <div className="flex justify-between mb-1.5">
-                  <span className="text-slate-600 font-medium">Low</span>
-                  <span className="font-semibold text-slate-800">
-                    {lowCount}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-100" />
-              </div>
+            <div className="space-y-3 text-xs">
+              {PIPELINE_STAGES.map((st) => {
+                const count = leads.filter((l) => l.stage === st.title).length;
+                const pct =
+                  leads.length > 0 ? Math.min(100, Math.round((count / leads.length) * 100)) : 0;
+                return (
+                  <div key={st.title}>
+                    <div className="flex justify-between mb-1">
+                      <span className="text-slate-700 font-medium">{st.title}</span>
+                      <span className="font-bold text-slate-900">{count}</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full bg-orange-500 rounded-full"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs flex flex-col justify-between">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
-                  🌡️
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Leads by Temperature
-                  </h2>
-                  <p className="text-xs text-slate-400">Hot, warm and cold</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700">
-                  All Time ▾
-                </span>
-                <span className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700">
-                  Pipeline →
-                </span>
+            <div className="flex items-center gap-3 mb-4">
+              <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
+                ⚡
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Recent Leads
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Latest leads stored in database
+                </p>
               </div>
             </div>
 
-            <div className="flex-1 border border-dashed border-slate-200 rounded-xl flex items-center justify-center p-8 text-center">
-              <p className="text-xs text-slate-400">
-                {leads.length === 0
-                  ? 'No leads yet.'
-                  : `${leads.length} lead(s) in pipeline.`}
-              </p>
-            </div>
+            {leads.length === 0 ? (
+              <div className="flex-1 border border-dashed border-slate-200 rounded-xl flex items-center justify-center p-8 text-center">
+                <p className="text-xs text-slate-400">
+                  No leads yet. Click &ldquo;+ New Lead&rdquo; to generate your first lead.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {leads.slice(0, 4).map((l) => (
+                  <div
+                    key={l.id}
+                    className="border border-slate-100 rounded-xl p-3 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 text-sm">
+                        {l.name}
+                      </p>
+                      <p className="text-slate-500">
+                        {l.company ? `${l.company} · ` : ''}
+                        {l.phone || l.email || l.source || 'Lead'}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="px-2.5 py-1 rounded-full font-semibold bg-orange-50 text-orange-700">
+                        {l.stage}
+                      </span>
+                      {l.value > 0 && (
+                        <p className="font-bold text-slate-800 mt-1">
+                          ₹{l.value.toLocaleString('en-IN')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
 
-  // 2. PIPELINE VIEW
+  // 2. PIPELINE VIEW (Database-Backed)
   if (activeTab === 'pipeline') {
-    const stages: Array<{
-      title: 'New Leads' | 'Qualified' | 'Proposal' | 'Negotiation';
-      dotColor: string;
-    }> = [
-      { title: 'New Leads', dotColor: 'bg-blue-500' },
-      { title: 'Qualified', dotColor: 'bg-purple-500' },
-      { title: 'Proposal', dotColor: 'bg-amber-500' },
-      { title: 'Negotiation', dotColor: 'bg-orange-500' },
-    ];
-
     const filteredLeads = leads.filter(
       (l) =>
         l.name.toLowerCase().includes(search.toLowerCase()) ||
-        l.email.toLowerCase().includes(search.toLowerCase())
+        (l.email || '').toLowerCase().includes(search.toLowerCase()) ||
+        (l.phone || '').toLowerCase().includes(search.toLowerCase()) ||
+        (l.company || '').toLowerCase().includes(search.toLowerCase())
     );
 
     return (
@@ -508,6 +884,12 @@ function SalesContent() {
             Track and manage leads through your sales stages
           </p>
         </div>
+
+        {leadError && (
+          <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {leadError}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -520,15 +902,10 @@ function SalesContent() {
             />
             <button
               type="button"
+              onClick={fetchLeadsFromDb}
               className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
             >
-              ☷ Filters
-            </button>
-            <button
-              type="button"
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-            >
-              All Time 📅
+              ↻ Refresh
             </button>
           </div>
 
@@ -559,80 +936,202 @@ function SalesContent() {
             <button
               type="button"
               onClick={() => openModal('lead', ['', '', 'New Leads', ''])}
-              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
-            >
-              ☁️ Import From File
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('lead', ['', '', 'New Leads', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Lead
             </button>
-            <button
-              type="button"
-              className="w-10 h-10 bg-white border border-slate-200 rounded-xl flex items-center justify-center text-slate-700 cursor-pointer"
-            >
-              ⊞
-            </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {stages.map((st) => {
-            const stageItems = filteredLeads.filter((l) => l.stage === st.title);
-            return (
-              <div
-                key={st.title}
-                className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 min-h-[380px] flex flex-col shadow-2xs"
-              >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${st.dotColor}`} />
-                    <h3 className="text-sm font-bold text-slate-800">
-                      {st.title}
-                    </h3>
-                  </div>
-                  <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center">
-                    {stageItems.length}
-                  </span>
-                </div>
-
-                {stageItems.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
-                    No leads
-                  </div>
+        {loadingLeads ? (
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-12 text-center text-xs text-slate-400">
+            Loading leads from database...
+          </div>
+        ) : viewMode === 'list' ? (
+          <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                  <th className="py-3.5 px-5">LEAD</th>
+                  <th className="py-3.5 px-5">CONTACT</th>
+                  <th className="py-3.5 px-5">VALUE</th>
+                  <th className="py-3.5 px-5">STAGE</th>
+                  <th className="py-3.5 px-5 text-right">ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-xs text-slate-400">
+                      No leads found. Click &ldquo;+ New Lead&rdquo; to add one.
+                    </td>
+                  </tr>
                 ) : (
-                  <div className="space-y-3">
-                    {stageItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="border border-slate-100 bg-slate-50/70 rounded-xl p-3"
-                      >
-                        <p className="text-sm font-semibold text-slate-900">
-                          {item.name}
-                        </p>
-                        <p className="text-xs text-slate-500">{item.email}</p>
-                      </div>
-                    ))}
-                  </div>
+                  filteredLeads.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="border-b last:border-b-0 text-sm text-slate-700"
+                    >
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">{item.name}</p>
+                        {item.company && (
+                          <p className="text-xs text-slate-400">{item.company}</p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-xs">
+                        <p>{item.phone || '—'}</p>
+                        <p className="text-slate-400">{item.email || '—'}</p>
+                      </td>
+                      <td className="py-3.5 px-5 font-semibold text-slate-900">
+                        ₹{(item.value || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <select
+                          disabled={updatingLeadId === item.id}
+                          value={item.stage}
+                          onChange={(e) =>
+                            handleStageChange(item.id, normalizeLeadStage(e.target.value))
+                          }
+                          className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
+                        >
+                          <option value="New Leads">New Leads</option>
+                          <option value="Qualified">Qualified</option>
+                          <option value="Proposal">Proposal</option>
+                          <option value="Negotiation">Negotiation</option>
+                          <option value="Won">Won</option>
+                          <option value="Lost">Lost</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          disabled={updatingLeadId === item.id}
+                          onClick={() => handleDeleteLead(item.id)}
+                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))
                 )}
-              </div>
-            );
-          })}
-        </div>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {PIPELINE_STAGES.map((st) => {
+              const stageItems = filteredLeads.filter((l) => l.stage === st.title);
+              return (
+                <div
+                  key={st.title}
+                  className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 min-h-[380px] flex flex-col shadow-2xs"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full ${st.dotColor}`} />
+                      <h3 className="text-sm font-bold text-slate-800">
+                        {st.title}
+                      </h3>
+                    </div>
+                    <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center">
+                      {stageItems.length}
+                    </span>
+                  </div>
+
+                  {stageItems.length === 0 ? (
+                    <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                      No leads
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {stageItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="border border-slate-200/80 bg-white rounded-xl p-3.5 space-y-2 shadow-2xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">
+                                {item.name}
+                              </p>
+                              {item.company && (
+                                <p className="text-xs text-slate-500">
+                                  {item.company}
+                                </p>
+                              )}
+                            </div>
+                            {item.value > 0 && (
+                              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                ₹{item.value.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xs text-slate-500 space-y-0.5">
+                            {item.phone && <p>📞 {item.phone}</p>}
+                            {item.email && <p>✉️ {item.email}</p>}
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <select
+                              disabled={updatingLeadId === item.id}
+                              value={item.stage}
+                              onChange={(e) =>
+                                handleStageChange(
+                                  item.id,
+                                  normalizeLeadStage(e.target.value)
+                                )
+                              }
+                              className="border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 cursor-pointer"
+                            >
+                              <option value="New Leads">New Leads</option>
+                              <option value="Qualified">Qualified</option>
+                              <option value="Proposal">Proposal</option>
+                              <option value="Negotiation">Negotiation</option>
+                              <option value="Won">Won</option>
+                              <option value="Lost">Lost</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={updatingLeadId === item.id}
+                              onClick={() => handleStageChange(item.id, 'Won')}
+                              className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              Mark Won
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {renderSharedModal()}
       </div>
     );
   }
 
-  // 3. WON LEADS VIEW
+  // 3. WON LEADS VIEW (Database-Backed)
   if (activeTab === 'won-leads') {
-    const wonList = leads.filter(
-      (l) =>
-        l.stage === 'Won' &&
-        l.name.toLowerCase().includes(search.toLowerCase())
-    );
+    const wonList = leads
+      .filter(
+        (l) =>
+          l.stage === 'Won' &&
+          (l.name.toLowerCase().includes(search.toLowerCase()) ||
+            (l.email || '').toLowerCase().includes(search.toLowerCase()) ||
+            (l.phone || '').toLowerCase().includes(search.toLowerCase()))
+      )
+      .sort((a, b) =>
+        sortOrder === 'newest'
+          ? b.createdAt.localeCompare(a.createdAt)
+          : a.createdAt.localeCompare(b.createdAt)
+      );
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
@@ -645,9 +1144,10 @@ function SalesContent() {
           </div>
           <button
             type="button"
+            onClick={fetchLeadsFromDb}
             className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
           >
-            ⬇ Export
+            ↻ Refresh
           </button>
         </div>
 
@@ -661,28 +1161,12 @@ function SalesContent() {
           />
           <button
             type="button"
-            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-          >
-            ☷ Filters
-          </button>
-          <span className="text-xs text-slate-400">Sort by</span>
-          <span className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700">
-            Won date ▾
-          </span>
-          <button
-            type="button"
             onClick={() =>
               setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
             }
             className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 cursor-pointer"
           >
             ≡ {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
-          </button>
-          <button
-            type="button"
-            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-          >
-            All Time 📅
           </button>
         </div>
 
@@ -694,13 +1178,14 @@ function SalesContent() {
                 <th className="py-3.5 px-5">EMAIL</th>
                 <th className="py-3.5 px-5">SOURCE</th>
                 <th className="py-3.5 px-5">PHONE NUMBER</th>
+                <th className="py-3.5 px-5">VALUE</th>
                 <th className="py-3.5 px-5">STATUS</th>
               </tr>
             </thead>
             <tbody>
               {wonList.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-16 text-center">
+                  <td colSpan={6} className="py-16 text-center">
                     <div className="text-5xl mb-3">🌪️</div>
                     <p className="text-sm text-slate-400">
                       No won leads match the current filters.
@@ -716,9 +1201,12 @@ function SalesContent() {
                     <td className="py-3.5 px-5 font-semibold text-slate-900">
                       {item.name}
                     </td>
-                    <td className="py-3.5 px-5">{item.email}</td>
-                    <td className="py-3.5 px-5">{item.source}</td>
-                    <td className="py-3.5 px-5">{item.phone}</td>
+                    <td className="py-3.5 px-5">{item.email || '—'}</td>
+                    <td className="py-3.5 px-5">{item.source || 'Website'}</td>
+                    <td className="py-3.5 px-5">{item.phone || '—'}</td>
+                    <td className="py-3.5 px-5 font-semibold text-slate-900">
+                      ₹{(item.value || 0).toLocaleString('en-IN')}
+                    </td>
                     <td className="py-3.5 px-5">
                       <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
                         Won
@@ -730,6 +1218,8 @@ function SalesContent() {
             </tbody>
           </table>
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
@@ -794,6 +1284,8 @@ function SalesContent() {
             </div>
           )}
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
@@ -862,6 +1354,8 @@ function SalesContent() {
             </tbody>
           </table>
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
@@ -884,13 +1378,7 @@ function SalesContent() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
-            >
-              ⬇ Export
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('campaign', ['', '2026-11-24', '100', ''])}
+              onClick={() => openModal('campaign', ['', '2026-12-02', '100', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Campaign
@@ -906,15 +1394,6 @@ function SalesContent() {
             onChange={(e) => setSearch(e.target.value)}
             className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-64"
           />
-          <span className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700">
-            All Status ▾
-          </span>
-          <button
-            type="button"
-            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-          >
-            All Time 📅
-          </button>
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
@@ -963,6 +1442,8 @@ function SalesContent() {
             </tbody>
           </table>
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
@@ -982,24 +1463,15 @@ function SalesContent() {
               Stay on top of all your follow-ups and never miss a touchpoint
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
-            >
-              ⬇ Export
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('followup', ['', '', '2026-11-24', ''])}
-              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-            >
-              + Create Follow Up
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => openModal('followup', ['', '', '2026-12-02', ''])}
+            className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+          >
+            + Create Follow Up
+          </button>
         </div>
 
-        {/* 4 Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
             <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-2">
@@ -1058,18 +1530,6 @@ function SalesContent() {
               onChange={(e) => setSearch(e.target.value)}
               className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-64"
             />
-            <button
-              type="button"
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-            >
-              ☷ Filters
-            </button>
-            <button
-              type="button"
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-            >
-              All Time 📅
-            </button>
           </div>
 
           {filtered.length === 0 ? (
@@ -1093,6 +1553,8 @@ function SalesContent() {
             </div>
           )}
         </div>
+
+        {renderSharedModal()}
       </div>
     );
   }
@@ -1109,12 +1571,6 @@ function SalesContent() {
     <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <h1 className="text-2xl font-bold text-slate-900">Team Management</h1>
-        <button
-          type="button"
-          className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
-        >
-          ⬇ Export
-        </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
@@ -1125,25 +1581,6 @@ function SalesContent() {
           onChange={(e) => setSearch(e.target.value)}
           className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-64"
         />
-        <button
-          type="button"
-          className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-        >
-          ☷ Filters
-        </button>
-        <span className="text-xs text-slate-400">Sort by</span>
-        <span className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700">
-          Name ▾
-        </span>
-        <button
-          type="button"
-          onClick={() =>
-            setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
-          }
-          className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 cursor-pointer"
-        >
-          ≡ {sortOrder === 'newest' ? 'A–Z' : 'Z–A'}
-        </button>
       </div>
 
       <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
@@ -1155,7 +1592,6 @@ function SalesContent() {
               <th className="py-3.5 px-5">ROLE</th>
               <th className="py-3.5 px-5">PHONE</th>
               <th className="py-3.5 px-5">STATUS</th>
-              <th className="py-3.5 px-5 text-right"></th>
             </tr>
           </thead>
           <tbody>
@@ -1187,104 +1623,13 @@ function SalesContent() {
                     {m.status}
                   </span>
                 </td>
-                <td className="py-4 px-5 text-right text-slate-500">👁️</td>
               </tr>
             ))}
           </tbody>
         </table>
-
-        <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <div>
-            Rows per page{' '}
-            <span className="border border-slate-200 rounded-lg px-2 py-1 ml-1 font-medium text-slate-700">
-              20 ▾
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span>
-              1–{filteredTeam.length} of {filteredTeam.length}
-            </span>
-            <span className="w-7 h-7 rounded-lg bg-orange-500 text-white font-semibold flex items-center justify-center">
-              1
-            </span>
-          </div>
-        </div>
       </div>
 
-      {/* Shared Modal */}
-      {modalType && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-slate-900 mb-4 capitalize">
-              Add {modalType}
-            </h2>
-            <form onSubmit={handleModalSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Name / Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={f1}
-                  onChange={(e) => setF1(e.target.value)}
-                  className="w-full border rounded-xl px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Email / Type / Date
-                  </label>
-                  <input
-                    type="text"
-                    value={f2}
-                    onChange={(e) => setF2(e.target.value)}
-                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Stage / Sent / Due
-                  </label>
-                  <input
-                    type="text"
-                    value={f3}
-                    onChange={(e) => setF3(e.target.value)}
-                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Phone / File
-                </label>
-                <input
-                  type="text"
-                  value={f4}
-                  onChange={(e) => setF4(e.target.value)}
-                  className="w-full border rounded-xl px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalType(null)}
-                  className="px-4 py-2 text-sm border rounded-xl text-slate-700 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-sm font-semibold bg-orange-500 text-white rounded-xl cursor-pointer"
-                >
-                  Save
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {renderSharedModal()}
     </div>
   );
 }

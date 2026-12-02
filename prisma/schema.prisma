@@ -17,3 +17,19 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+model Lead {
+  id           String   @id @default(cuid())
+  name         String
+  company      String?
+  email        String?
+  phone        String?
+  value        Float    @default(0)
+  stage        String   @default("New Leads")
+  source       String?  @default("Website")
+  assignedTo   String?
+  notes        String?
+  nextFollowUp String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
