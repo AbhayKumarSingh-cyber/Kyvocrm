@@ -7,6 +7,7 @@ const safeUserSelect = {
   name: true,
   email: true,
   phone: true,
+  department: true,
   role: true,
   createdAt: true,
   updatedAt: true,
@@ -31,7 +32,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const { name, email, phone, role, password } = await req.json();
+    const { name, email, phone, department, role, password } = await req.json();
 
     if (!name?.trim() || !email?.trim()) {
       return NextResponse.json(
@@ -54,7 +55,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Agar naya employee add karte waqt password na diya ho, toh default initial password hash karke set karein
     const rawPassword =
       password?.trim() || `${Math.random().toString(36).slice(-8)}A1!`;
     const hashedPassword = await bcrypt.hash(rawPassword, 10);
@@ -64,6 +64,7 @@ export async function POST(req: Request) {
         name: name.trim(),
         email: normalizedEmail,
         phone: phone?.trim() ? phone.trim() : null,
+        department: department?.trim() || 'Engineering',
         role: role?.trim() || 'Team Member',
         password: hashedPassword,
       },
