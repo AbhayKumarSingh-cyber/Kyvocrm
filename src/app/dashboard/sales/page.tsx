@@ -135,6 +135,7 @@ function SalesContent() {
   const [modalType, setModalType] = useState<
     null | 'lead' | 'partner' | 'proposal' | 'campaign' | 'followup'
   >(null);
+  const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
 
   const [f1, setF1] = useState('');
   const [f2, setF2] = useState('');
@@ -143,6 +144,7 @@ function SalesContent() {
   const [leadCompany, setLeadCompany] = useState('');
   const [leadValue, setLeadValue] = useState('');
   const [leadSource, setLeadSource] = useState('Website');
+  const [leadNotes, setLeadNotes] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
 
   const fetchLeadsFromDb = useCallback(async () => {
@@ -272,6 +274,7 @@ function SalesContent() {
     defaults: [string, string, string, string] = ['', '', '', '']
   ) => {
     setModalError(null);
+    setEditingLeadId(null);
     setF1(defaults[0]);
     setF2(defaults[1]);
     setF3(defaults[2]);
@@ -279,7 +282,22 @@ function SalesContent() {
     setLeadCompany('');
     setLeadValue('');
     setLeadSource('Website');
+    setLeadNotes('');
     setModalType(type);
+  };
+
+  const openEditLeadModal = (lead: LeadItem) => {
+    setModalError(null);
+    setEditingLeadId(lead.id);
+    setF1(lead.name);
+    setF2(lead.email || '');
+    setF3(lead.stage);
+    setF4(lead.phone || '');
+    setLeadCompany(lead.company || '');
+    setLeadValue(lead.value ? String(lead.value) : '');
+    setLeadSource(lead.source || 'Website');
+    setLeadNotes(lead.notes || '');
+    setModalType('lead');
   };
 
   const handleStageChange = async (leadId: string, nextStage: LeadStage) => {
@@ -341,8 +359,13 @@ function SalesContent() {
       const stageVal = normalizeLeadStage(f3 || 'New Leads');
       setSavingLead(true);
       try {
-        const res = await fetch('/api/leads', {
-          method: 'POST',
+        const endpoint = editingLeadId
+          ? `/api/leads/${editingLeadId}`
+          : '/api/leads';
+        const method = editingLeadId ? 'PATCH' : 'POST';
+
+        const res = await fetch(endpoint, {
+          method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: f1.trim(),
@@ -352,35 +375,53 @@ function SalesContent() {
             value: Number(leadValue) || 0,
             stage: stageVal,
             source: leadSource.trim() || 'Website',
-            assignedTo: currentUser.name || null,
+            notes: leadNotes.trim() || null,
+            ...(editingLeadId ? {} : { assignedTo: currentUser.name || null }),
           }),
         });
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || 'Failed to save lead.');
+          throw new Error(
+            data.error ||
+              (editingLeadId ? 'Failed to update lead.' : 'Failed to save lead.')
+          );
         }
 
-        const created = data.lead;
-        const newLead: LeadItem = {
-          id: String(created.id),
-          name: String(created.name),
-          company: created.company ? String(created.company) : null,
-          email: created.email ? String(created.email) : null,
-          phone: created.phone ? String(created.phone) : null,
-          value: Number(created.value) || 0,
-          stage: normalizeLeadStage(created.stage),
-          source: created.source ? String(created.source) : 'Website',
-          assignedTo: created.assignedTo ? String(created.assignedTo) : null,
-          notes: created.notes ? String(created.notes) : null,
-          nextFollowUp: created.nextFollowUp ? String(created.nextFollowUp) : null,
-          createdAt: created.createdAt || new Date().toISOString(),
+        const saved = data.lead;
+        const formattedLead: LeadItem = {
+          id: String(saved.id),
+          name: String(saved.name),
+          company: saved.company ? String(saved.company) : null,
+          email: saved.email ? String(saved.email) : null,
+          phone: saved.phone ? String(saved.phone) : null,
+          value: Number(saved.value) || 0,
+          stage: normalizeLeadStage(saved.stage),
+          source: saved.source ? String(saved.source) : 'Website',
+          assignedTo: saved.assignedTo ? String(saved.assignedTo) : null,
+          notes: saved.notes ? String(saved.notes) : null,
+          nextFollowUp: saved.nextFollowUp ? String(saved.nextFollowUp) : null,
+          createdAt: saved.createdAt || new Date().toISOString(),
         };
 
-        setLeads((prev) => [newLead, ...prev]);
+        if (editingLeadId) {
+          setLeads((prev) =>
+            prev.map((item) =>
+              item.id === editingLeadId ? formattedLead : item
+            )
+          );
+        } else {
+          setLeads((prev) => [formattedLead, ...prev]);
+        }
+
+        setEditingLeadId(null);
         setModalType(null);
       } catch (err: unknown) {
         setModalError(
-          err instanceof Error ? err.message : 'Failed to create lead.'
+          err instanceof Error
+            ? err.message
+            : editingLeadId
+              ? 'Failed to update lead.'
+              : 'Failed to create lead.'
         );
       } finally {
         setSavingLead(false);
@@ -448,10 +489,12 @@ function SalesContent() {
 
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-        <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
+        <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
           <h2 className="text-lg font-bold text-slate-900 mb-4">
             {modalType === 'lead'
-              ? 'Add New Lead'
+              ? editingLeadId
+                ? 'Edit Lead Details'
+                : 'Add New Lead'
               : modalType === 'partner'
                 ? 'Add Partner'
                 : modalType === 'proposal'
@@ -483,7 +526,7 @@ function SalesContent() {
 
             {modalType === 'lead' ? (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Email
@@ -510,7 +553,7 @@ function SalesContent() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Company
@@ -538,7 +581,7 @@ function SalesContent() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Pipeline Stage
@@ -572,6 +615,19 @@ function SalesContent() {
                       <option value="Campaign">Campaign</option>
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Notes / Requirements
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Add lead notes or requirements..."
+                    value={leadNotes}
+                    onChange={(e) => setLeadNotes(e.target.value)}
+                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                  />
                 </div>
               </>
             ) : (
@@ -619,6 +675,7 @@ function SalesContent() {
                 type="button"
                 onClick={() => {
                   setModalType(null);
+                  setEditingLeadId(null);
                   setModalError(null);
                 }}
                 className="px-4 py-2 text-sm border rounded-xl text-slate-700 cursor-pointer"
@@ -630,7 +687,11 @@ function SalesContent() {
                 disabled={savingLead}
                 className="px-4 py-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-xl cursor-pointer disabled:opacity-50"
               >
-                {savingLead ? 'Saving...' : 'Save'}
+                {savingLead
+                  ? 'Saving...'
+                  : modalType === 'lead' && editingLeadId
+                    ? 'Update Lead'
+                    : 'Save'}
               </button>
             </div>
           </form>
@@ -652,7 +713,7 @@ function SalesContent() {
     const companyCount = partners.filter((p) => p.type === 'Company').length;
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8 space-y-6">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -788,7 +849,9 @@ function SalesContent() {
               {PIPELINE_STAGES.map((st) => {
                 const count = leads.filter((l) => l.stage === st.title).length;
                 const pct =
-                  leads.length > 0 ? Math.min(100, Math.round((count / leads.length) * 100)) : 0;
+                  leads.length > 0
+                    ? Math.min(100, Math.round((count / leads.length) * 100))
+                    : 0;
                 return (
                   <div key={st.title}>
                     <div className="flex justify-between mb-1">
@@ -844,15 +907,24 @@ function SalesContent() {
                         {l.phone || l.email || l.source || 'Lead'}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <span className="px-2.5 py-1 rounded-full font-semibold bg-orange-50 text-orange-700">
-                        {l.stage}
-                      </span>
-                      {l.value > 0 && (
-                        <p className="font-bold text-slate-800 mt-1">
-                          ₹{l.value.toLocaleString('en-IN')}
-                        </p>
-                      )}
+                    <div className="flex items-center gap-2">
+                      <div className="text-right">
+                        <span className="px-2.5 py-1 rounded-full font-semibold bg-orange-50 text-orange-700">
+                          {l.stage}
+                        </span>
+                        {l.value > 0 && (
+                          <p className="font-bold text-slate-800 mt-1">
+                            ₹{l.value.toLocaleString('en-IN')}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openEditLeadModal(l)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                      >
+                        Edit
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -866,7 +938,7 @@ function SalesContent() {
     );
   }
 
-  // 2. PIPELINE VIEW (Database-Backed)
+  // 2. PIPELINE VIEW (Database-Backed with Edit/Update)
   if (activeTab === 'pipeline') {
     const filteredLeads = leads.filter(
       (l) =>
@@ -877,11 +949,11 @@ function SalesContent() {
     );
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-slate-900">Pipeline</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Track and manage leads through your sales stages
+            Track, edit, and manage leads through your sales stages
           </p>
         </div>
 
@@ -948,12 +1020,13 @@ function SalesContent() {
             Loading leads from database...
           </div>
         ) : viewMode === 'list' ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-            <table className="w-full text-left border-collapse">
+          <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+            <table className="w-full text-left border-collapse min-w-[640px]">
               <thead>
                 <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                   <th className="py-3.5 px-5">LEAD</th>
                   <th className="py-3.5 px-5">CONTACT</th>
+                  <th className="py-3.5 px-5">SOURCE</th>
                   <th className="py-3.5 px-5">VALUE</th>
                   <th className="py-3.5 px-5">STAGE</th>
                   <th className="py-3.5 px-5 text-right">ACTIONS</th>
@@ -962,7 +1035,7 @@ function SalesContent() {
               <tbody>
                 {filteredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-xs text-slate-400">
+                    <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
                       No leads found. Click &ldquo;+ New Lead&rdquo; to add one.
                     </td>
                   </tr>
@@ -981,6 +1054,9 @@ function SalesContent() {
                       <td className="py-3.5 px-5 text-xs">
                         <p>{item.phone || '—'}</p>
                         <p className="text-slate-400">{item.email || '—'}</p>
+                      </td>
+                      <td className="py-3.5 px-5 text-xs">
+                        {item.source || 'Website'}
                       </td>
                       <td className="py-3.5 px-5 font-semibold text-slate-900">
                         ₹{(item.value || 0).toLocaleString('en-IN')}
@@ -1002,7 +1078,14 @@ function SalesContent() {
                           <option value="Lost">Lost</option>
                         </select>
                       </td>
-                      <td className="py-3.5 px-5 text-right">
+                      <td className="py-3.5 px-5 text-right space-x-3">
+                        <button
+                          type="button"
+                          onClick={() => openEditLeadModal(item)}
+                          className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
                         <button
                           type="button"
                           disabled={updatingLeadId === item.id}
@@ -1061,16 +1144,30 @@ function SalesContent() {
                                 </p>
                               )}
                             </div>
-                            {item.value > 0 && (
-                              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                                ₹{item.value.toLocaleString('en-IN')}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5">
+                              {item.value > 0 && (
+                                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                  ₹{item.value.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openEditLeadModal(item)}
+                                className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                            </div>
                           </div>
 
                           <div className="text-xs text-slate-500 space-y-0.5">
                             {item.phone && <p>📞 {item.phone}</p>}
                             {item.email && <p>✉️ {item.email}</p>}
+                            {item.notes && (
+                              <p className="text-[11px] text-slate-400 line-clamp-2 pt-0.5">
+                                {item.notes}
+                              </p>
+                            )}
                           </div>
 
                           <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
@@ -1117,7 +1214,7 @@ function SalesContent() {
     );
   }
 
-  // 3. WON LEADS VIEW (Database-Backed)
+  // 3. WON LEADS VIEW (Database-Backed with Edit)
   if (activeTab === 'won-leads') {
     const wonList = leads
       .filter(
@@ -1134,7 +1231,7 @@ function SalesContent() {
       );
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Won Leads</h1>
@@ -1170,8 +1267,8 @@ function SalesContent() {
           </button>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-          <table className="w-full text-left border-collapse">
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+          <table className="w-full text-left border-collapse min-w-[640px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">NAME</th>
@@ -1180,12 +1277,13 @@ function SalesContent() {
                 <th className="py-3.5 px-5">PHONE NUMBER</th>
                 <th className="py-3.5 px-5">VALUE</th>
                 <th className="py-3.5 px-5">STATUS</th>
+                <th className="py-3.5 px-5 text-right">ACTION</th>
               </tr>
             </thead>
             <tbody>
               {wonList.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center">
+                  <td colSpan={7} className="py-16 text-center">
                     <div className="text-5xl mb-3">🌪️</div>
                     <p className="text-sm text-slate-400">
                       No won leads match the current filters.
@@ -1212,6 +1310,15 @@ function SalesContent() {
                         Won
                       </span>
                     </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEditLeadModal(item)}
+                        className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -1231,7 +1338,7 @@ function SalesContent() {
     );
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Partners</h1>
@@ -1258,7 +1365,7 @@ function SalesContent() {
           />
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-12 min-h-[320px] flex items-center justify-center shadow-2xs">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-12 min-h-[320px] flex items-center justify-center shadow-2xs">
           {filtered.length === 0 ? (
             <p className="text-sm text-slate-400">
               No partners added yet. Click &ldquo;+ Add Partner&rdquo; to create one.
@@ -1293,7 +1400,7 @@ function SalesContent() {
   // 5. PROPOSAL VIEW
   if (activeTab === 'proposal') {
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Proposal</h1>
@@ -1310,8 +1417,8 @@ function SalesContent() {
           </button>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-          <table className="w-full text-left border-collapse">
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+          <table className="w-full text-left border-collapse min-w-[640px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">LEAD NAME</th>
@@ -1367,7 +1474,7 @@ function SalesContent() {
     );
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Campaigns</h1>
@@ -1378,7 +1485,7 @@ function SalesContent() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => openModal('campaign', ['', '2026-12-02', '100', ''])}
+              onClick={() => openModal('campaign', ['', '2026-12-03', '100', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Campaign
@@ -1396,8 +1503,8 @@ function SalesContent() {
           />
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-          <table className="w-full text-left border-collapse">
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+          <table className="w-full text-left border-collapse min-w-[640px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">CAMPAIGN TITLE</th>
@@ -1455,7 +1562,7 @@ function SalesContent() {
     );
 
     return (
-      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8 space-y-6">
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Follow - Ups</h1>
@@ -1465,7 +1572,7 @@ function SalesContent() {
           </div>
           <button
             type="button"
-            onClick={() => openModal('followup', ['', '', '2026-12-02', ''])}
+            onClick={() => openModal('followup', ['', '', '2026-12-03', ''])}
             className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
             + Create Follow Up
@@ -1559,7 +1666,7 @@ function SalesContent() {
     );
   }
 
-  // 8. TEAM MANAGEMENT VIEW (Administration -> Team)
+  // 8. TEAM MANAGEMENT VIEW
   const filteredTeam = members.filter(
     (m) =>
       m.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -1568,7 +1675,7 @@ function SalesContent() {
   );
 
   return (
-    <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8">
+    <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <h1 className="text-2xl font-bold text-slate-900">Team Management</h1>
       </div>
@@ -1583,8 +1690,8 @@ function SalesContent() {
         />
       </div>
 
-      <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs">
-        <table className="w-full text-left border-collapse">
+      <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+        <table className="w-full text-left border-collapse min-w-[600px]">
           <thead>
             <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
               <th className="py-3.5 px-5">MEMBER</th>
