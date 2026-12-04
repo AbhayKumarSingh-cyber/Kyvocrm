@@ -52,12 +52,15 @@ type PartnerRecord = {
   status: string;
 };
 
+type ProposalStatus = 'Pending' | 'Sent' | 'Accepted' | 'Rejected';
+
 type ProposalRecord = {
   id: string;
+  leadId?: string;
   leadName: string;
   mail: string;
   stage: string;
-  status: string;
+  status: ProposalStatus | string;
   uploadedOn: string;
   proposalFile: string;
 };
@@ -91,6 +94,13 @@ const PIPELINE_STAGES: Array<{
   { title: 'Negotiation', dotColor: 'bg-orange-500' },
 ];
 
+const STORAGE_KEYS = {
+  partners: 'kyvo_sales_partners_v1',
+  proposals: 'kyvo_sales_proposals_v1',
+  campaigns: 'kyvo_sales_campaigns_v1',
+  followUps: 'kyvo_sales_followups_v1',
+};
+
 function normalizeLeadStage(stage?: string | null): LeadStage {
   const valid: LeadStage[] = [
     'New Leads',
@@ -103,6 +113,23 @@ function normalizeLeadStage(stage?: string | null): LeadStage {
   if (!stage) return 'New Leads';
   const found = valid.find((s) => s.toLowerCase() === stage.trim().toLowerCase());
   return found || 'New Leads';
+}
+
+function readStorage<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
 }
 
 function SalesContent() {
@@ -127,15 +154,42 @@ function SalesContent() {
   const [savingLead, setSavingLead] = useState(false);
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
 
-  const [partners, setPartners] = useState<PartnerRecord[]>([]);
-  const [proposals, setProposals] = useState<ProposalRecord[]>([]);
-  const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
-  const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
+  const [partners, setPartners] = useState<PartnerRecord[]>(() =>
+    readStorage<PartnerRecord[]>(STORAGE_KEYS.partners, [])
+  );
+  const [proposals, setProposals] = useState<ProposalRecord[]>(() =>
+    readStorage<ProposalRecord[]>(STORAGE_KEYS.proposals, [])
+  );
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>(() =>
+    readStorage<CampaignRecord[]>(STORAGE_KEYS.campaigns, [])
+  );
+  const [followUps, setFollowUps] = useState<FollowUpRecord[]>(() =>
+    readStorage<FollowUpRecord[]>(STORAGE_KEYS.followUps, [])
+  );
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.partners, partners);
+  }, [partners]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.proposals, proposals);
+  }, [proposals]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.campaigns, campaigns);
+  }, [campaigns]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.followUps, followUps);
+  }, [followUps]);
 
   const [modalType, setModalType] = useState<
     null | 'lead' | 'partner' | 'proposal' | 'campaign' | 'followup'
   >(null);
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
+  const [proposalStatusInput, setProposalStatusInput] =
+    useState<ProposalStatus>('Sent');
 
   const [f1, setF1] = useState('');
   const [f2, setF2] = useState('');
@@ -258,6 +312,49 @@ function SalesContent() {
     }
   }, [activeTab, fetchLeadsFromDb]);
 
+  // Combined Proposals: Pipeline leads at Proposal stage + manually added/updated proposals
+  const syncedProposals: ProposalRecord[] = React.useMemo(() => {
+    const today = new Date().toISOString().split('T')[0];
+
+    const fromPipelineLeads: ProposalRecord[] = leads
+      .filter((l) => l.stage === 'Proposal')
+      .map((lead) => {
+        const existingMatch = proposals.find(
+          (p) =>
+            p.leadId === lead.id ||
+            p.leadName.trim().toLowerCase() === lead.name.trim().toLowerCase()
+        );
+
+        return {
+          id: existingMatch?.id || `lead-prop-${lead.id}`,
+          leadId: lead.id,
+          leadName: lead.name,
+          mail: lead.email || '—',
+          stage: lead.stage,
+          status: existingMatch?.status || 'Pending',
+          uploadedOn:
+            existingMatch?.uploadedOn ||
+            (lead.createdAt ? lead.createdAt.split('T')[0] : today),
+          proposalFile: existingMatch?.proposalFile || 'Not uploaded yet',
+        };
+      });
+
+    const extraManualProposals = proposals.filter((p) => {
+      if (p.leadId) {
+        const matchedLead = leads.find((l) => l.id === p.leadId);
+        if (matchedLead && matchedLead.stage === 'Proposal') {
+          return false;
+        }
+      }
+      const alreadyInPipeline = fromPipelineLeads.some(
+        (pl) => pl.leadName.trim().toLowerCase() === p.leadName.trim().toLowerCase()
+      );
+      return !alreadyInPipeline;
+    });
+
+    return [...fromPipelineLeads, ...extraManualProposals];
+  }, [leads, proposals]);
+
   const firstName = currentUser.name.trim().split(/\s+/)[0] || 'User';
 
   const getInitials = (fullName: string) =>
@@ -275,6 +372,8 @@ function SalesContent() {
   ) => {
     setModalError(null);
     setEditingLeadId(null);
+    setEditingProposalId(null);
+    setProposalStatusInput('Sent');
     setF1(defaults[0]);
     setF2(defaults[1]);
     setF3(defaults[2]);
@@ -289,6 +388,7 @@ function SalesContent() {
   const openEditLeadModal = (lead: LeadItem) => {
     setModalError(null);
     setEditingLeadId(lead.id);
+    setEditingProposalId(null);
     setF1(lead.name);
     setF2(lead.email || '');
     setF3(lead.stage);
@@ -298,6 +398,74 @@ function SalesContent() {
     setLeadSource(lead.source || 'Website');
     setLeadNotes(lead.notes || '');
     setModalType('lead');
+  };
+
+  const openEditProposalModal = (item: ProposalRecord) => {
+    setModalError(null);
+    setEditingLeadId(null);
+    setEditingProposalId(item.leadId ? `prop-${item.leadId}` : item.id);
+    setF1(item.leadName);
+    setF2(item.mail === '—' ? '' : item.mail);
+    setF3(item.stage || 'Proposal');
+    setF4(item.proposalFile === 'Not uploaded yet' ? 'proposal_v1.pdf' : item.proposalFile);
+    setProposalStatusInput((item.status as ProposalStatus) || 'Sent');
+    setModalType('proposal');
+  };
+
+  const handleProposalStatusInlineChange = (
+    item: ProposalRecord,
+    nextStatus: ProposalStatus
+  ) => {
+    const today = new Date().toISOString().split('T')[0];
+    setProposals((prev) => {
+      const idx = prev.findIndex(
+        (p) =>
+          p.id === item.id ||
+          (item.leadId && p.leadId === item.leadId) ||
+          p.leadName.trim().toLowerCase() === item.leadName.trim().toLowerCase()
+      );
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = {
+          ...copy[idx],
+          leadId: item.leadId || copy[idx].leadId,
+          leadName: item.leadName,
+          mail: item.mail,
+          stage: item.stage,
+          status: nextStatus,
+          uploadedOn: copy[idx].uploadedOn || item.uploadedOn || today,
+          proposalFile: copy[idx].proposalFile || item.proposalFile || 'proposal_v1.pdf',
+        };
+        return copy;
+      }
+      return [
+        {
+          id: item.id,
+          leadId: item.leadId,
+          leadName: item.leadName,
+          mail: item.mail,
+          stage: item.stage,
+          status: nextStatus,
+          uploadedOn: item.uploadedOn || today,
+          proposalFile:
+            item.proposalFile === 'Not uploaded yet'
+              ? 'proposal_v1.pdf'
+              : item.proposalFile,
+        },
+        ...prev,
+      ];
+    });
+  };
+
+  const handleDeleteProposal = (item: ProposalRecord) => {
+    setProposals((prev) =>
+      prev.filter(
+        (p) =>
+          p.id !== item.id &&
+          !(item.leadId && p.leadId === item.leadId) &&
+          p.leadName.trim().toLowerCase() !== item.leadName.trim().toLowerCase()
+      )
+    );
   };
 
   const handleStageChange = async (leadId: string, nextStage: LeadStage) => {
@@ -442,18 +610,35 @@ function SalesContent() {
         ...prev,
       ]);
     } else if (modalType === 'proposal') {
-      setProposals((prev) => [
-        {
-          id: Date.now().toString(),
-          leadName: f1.trim(),
-          mail: f2.trim() || 'client@company.com',
-          stage: f3.trim() || 'Proposal',
-          status: 'Sent',
-          uploadedOn: today,
-          proposalFile: f4.trim() || 'proposal_v1.pdf',
-        },
-        ...prev,
-      ]);
+      const matchingLead = leads.find(
+        (l) => l.name.trim().toLowerCase() === f1.trim().toLowerCase()
+      );
+      const record: ProposalRecord = {
+        id: editingProposalId || Date.now().toString(),
+        leadId: matchingLead?.id,
+        leadName: f1.trim(),
+        mail: f2.trim() || matchingLead?.email || 'client@company.com',
+        stage: f3.trim() || 'Proposal',
+        status: proposalStatusInput || 'Sent',
+        uploadedOn: today,
+        proposalFile: f4.trim() || 'proposal_v1.pdf',
+      };
+
+      setProposals((prev) => {
+        const existsIdx = prev.findIndex(
+          (p) =>
+            p.id === record.id ||
+            (record.leadId && p.leadId === record.leadId) ||
+            p.leadName.trim().toLowerCase() === record.leadName.trim().toLowerCase()
+        );
+        if (existsIdx >= 0) {
+          const copy = [...prev];
+          copy[existsIdx] = { ...copy[existsIdx], ...record };
+          return copy;
+        }
+        return [record, ...prev];
+      });
+      setEditingProposalId(null);
     } else if (modalType === 'campaign') {
       setCampaigns((prev) => [
         {
@@ -498,7 +683,9 @@ function SalesContent() {
               : modalType === 'partner'
                 ? 'Add Partner'
                 : modalType === 'proposal'
-                  ? 'Add Proposal'
+                  ? editingProposalId
+                    ? 'Update Proposal'
+                    : 'Add Proposal'
                   : modalType === 'campaign'
                     ? 'New Campaign'
                     : 'Create Follow Up'}
@@ -656,16 +843,37 @@ function SalesContent() {
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Phone / File
-                  </label>
-                  <input
-                    type="text"
-                    value={f4}
-                    onChange={(e) => setF4(e.target.value)}
-                    className="w-full border rounded-xl px-3.5 py-2 text-sm"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Phone / File
+                    </label>
+                    <input
+                      type="text"
+                      value={f4}
+                      onChange={(e) => setF4(e.target.value)}
+                      className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  {modalType === 'proposal' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Proposal Status
+                      </label>
+                      <select
+                        value={proposalStatusInput}
+                        onChange={(e) =>
+                          setProposalStatusInput(e.target.value as ProposalStatus)
+                        }
+                        className="w-full border rounded-xl px-3.5 py-2 text-sm bg-white"
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="Sent">Sent</option>
+                        <option value="Accepted">Accepted</option>
+                        <option value="Rejected">Rejected</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -676,6 +884,7 @@ function SalesContent() {
                 onClick={() => {
                   setModalType(null);
                   setEditingLeadId(null);
+                  setEditingProposalId(null);
                   setModalError(null);
                 }}
                 className="px-4 py-2 text-sm border rounded-xl text-slate-700 cursor-pointer"
@@ -1397,28 +1606,54 @@ function SalesContent() {
     );
   }
 
-  // 5. PROPOSAL VIEW
+  // 5. PROPOSAL VIEW (Synced with Pipeline 'Proposal' Stage + Persistent Proposals)
   if (activeTab === 'proposal') {
+    const filteredProposals = syncedProposals.filter(
+      (item) =>
+        item.leadName.toLowerCase().includes(search.toLowerCase()) ||
+        item.mail.toLowerCase().includes(search.toLowerCase()) ||
+        item.proposalFile.toLowerCase().includes(search.toLowerCase())
+    );
+
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Proposal</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              Upload and keep track of the proposals sent to each lead
+              Automatically synced with leads at Proposal stage &amp; uploaded proposals
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => openModal('proposal', ['', '', 'Proposal', 'proposal_v1.pdf'])}
-            className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-          >
-            + Add Proposal
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={fetchLeadsFromDb}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              ↻ Sync Pipeline
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('proposal', ['', '', 'Proposal', 'proposal_v1.pdf'])}
+              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              + Add Proposal
+            </button>
+          </div>
+        </div>
+
+        <div className="mb-6">
+          <input
+            type="text"
+            placeholder="Search lead or proposal..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-64"
+          />
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
-          <table className="w-full text-left border-collapse min-w-[640px]">
+          <table className="w-full text-left border-collapse min-w-[740px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">LEAD NAME</th>
@@ -1427,20 +1662,21 @@ function SalesContent() {
                 <th className="py-3.5 px-5">STATUS</th>
                 <th className="py-3.5 px-5">UPLOADED ON</th>
                 <th className="py-3.5 px-5">PROPOSAL</th>
+                <th className="py-3.5 px-5 text-right">ACTION</th>
               </tr>
             </thead>
             <tbody>
-              {proposals.length === 0 ? (
+              {filteredProposals.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center">
+                  <td colSpan={7} className="py-16 text-center">
                     <div className="text-5xl mb-3">🗂️</div>
                     <p className="text-sm text-slate-400">
-                      No proposals yet. Use Add Proposal to upload one for a lead.
+                      No proposals yet. Move a lead to Proposal stage in Pipeline or click Add Proposal.
                     </p>
                   </td>
                 </tr>
               ) : (
-                proposals.map((item) => (
+                filteredProposals.map((item) => (
                   <tr
                     key={item.id}
                     className="border-b last:border-b-0 text-sm text-slate-700"
@@ -1449,11 +1685,47 @@ function SalesContent() {
                       {item.leadName}
                     </td>
                     <td className="py-3.5 px-5">{item.mail}</td>
-                    <td className="py-3.5 px-5">{item.stage}</td>
-                    <td className="py-3.5 px-5">{item.status}</td>
+                    <td className="py-3.5 px-5">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700">
+                        {item.stage}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <select
+                        value={item.status}
+                        onChange={(e) =>
+                          handleProposalStatusInlineChange(
+                            item,
+                            e.target.value as ProposalStatus
+                          )
+                        }
+                        className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold bg-white text-slate-800 cursor-pointer"
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="Sent">Sent</option>
+                        <option value="Accepted">Accepted</option>
+                        <option value="Rejected">Rejected</option>
+                      </select>
+                    </td>
                     <td className="py-3.5 px-5">{item.uploadedOn}</td>
                     <td className="py-3.5 px-5 text-orange-600 font-medium">
                       {item.proposalFile}
+                    </td>
+                    <td className="py-3.5 px-5 text-right space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditProposalModal(item)}
+                        className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                      >
+                        Update
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProposal(item)}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
                     </td>
                   </tr>
                 ))
