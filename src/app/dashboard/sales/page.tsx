@@ -132,6 +132,27 @@ function writeStorage<T>(key: string, value: T): void {
   } catch {}
 }
 
+function mapRawLead(item: Record<string, unknown>): LeadItem {
+  return {
+    id: String(item.id),
+    name: String(item.name || 'Unnamed Lead'),
+    company: typeof item.company === 'string' ? item.company : null,
+    email: typeof item.email === 'string' ? item.email : null,
+    phone: typeof item.phone === 'string' ? item.phone : null,
+    value: typeof item.value === 'number' ? item.value : Number(item.value) || 0,
+    stage: normalizeLeadStage(typeof item.stage === 'string' ? item.stage : 'New Leads'),
+    source: typeof item.source === 'string' ? item.source : 'Website',
+    assignedTo: typeof item.assignedTo === 'string' ? item.assignedTo : null,
+    notes: typeof item.notes === 'string' ? item.notes : null,
+    nextFollowUp:
+      typeof item.nextFollowUp === 'string' ? item.nextFollowUp : null,
+    createdAt:
+      typeof item.createdAt === 'string'
+        ? item.createdAt
+        : new Date().toISOString(),
+  };
+}
+
 function SalesContent() {
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab') || 'dashboard';
@@ -215,26 +236,7 @@ function SalesContent() {
         ? data.leads
         : [];
 
-      const mapped: LeadItem[] = rawList.map((item) => ({
-        id: String(item.id),
-        name: String(item.name || 'Unnamed Lead'),
-        company: typeof item.company === 'string' ? item.company : null,
-        email: typeof item.email === 'string' ? item.email : null,
-        phone: typeof item.phone === 'string' ? item.phone : null,
-        value: typeof item.value === 'number' ? item.value : Number(item.value) || 0,
-        stage: normalizeLeadStage(typeof item.stage === 'string' ? item.stage : 'New Leads'),
-        source: typeof item.source === 'string' ? item.source : 'Website',
-        assignedTo: typeof item.assignedTo === 'string' ? item.assignedTo : null,
-        notes: typeof item.notes === 'string' ? item.notes : null,
-        nextFollowUp:
-          typeof item.nextFollowUp === 'string' ? item.nextFollowUp : null,
-        createdAt:
-          typeof item.createdAt === 'string'
-            ? item.createdAt
-            : new Date().toISOString(),
-      }));
-
-      setLeads(mapped);
+      setLeads(rawList.map(mapRawLead));
     } catch (err: unknown) {
       setLeadError(
         err instanceof Error ? err.message : 'Unable to fetch leads from database.'
@@ -407,7 +409,9 @@ function SalesContent() {
     setF1(item.leadName);
     setF2(item.mail === '—' ? '' : item.mail);
     setF3(item.stage || 'Proposal');
-    setF4(item.proposalFile === 'Not uploaded yet' ? 'proposal_v1.pdf' : item.proposalFile);
+    setF4(
+      item.proposalFile === 'Not uploaded yet' ? 'proposal_v1.pdf' : item.proposalFile
+    );
     setProposalStatusInput((item.status as ProposalStatus) || 'Sent');
     setModalType('proposal');
   };
@@ -434,7 +438,8 @@ function SalesContent() {
           stage: item.stage,
           status: nextStatus,
           uploadedOn: copy[idx].uploadedOn || item.uploadedOn || today,
-          proposalFile: copy[idx].proposalFile || item.proposalFile || 'proposal_v1.pdf',
+          proposalFile:
+            copy[idx].proposalFile || item.proposalFile || 'proposal_v1.pdf',
         };
         return copy;
       }
@@ -555,21 +560,7 @@ function SalesContent() {
           );
         }
 
-        const saved = data.lead;
-        const formattedLead: LeadItem = {
-          id: String(saved.id),
-          name: String(saved.name),
-          company: saved.company ? String(saved.company) : null,
-          email: saved.email ? String(saved.email) : null,
-          phone: saved.phone ? String(saved.phone) : null,
-          value: Number(saved.value) || 0,
-          stage: normalizeLeadStage(saved.stage),
-          source: saved.source ? String(saved.source) : 'Website',
-          assignedTo: saved.assignedTo ? String(saved.assignedTo) : null,
-          notes: saved.notes ? String(saved.notes) : null,
-          nextFollowUp: saved.nextFollowUp ? String(saved.nextFollowUp) : null,
-          createdAt: saved.createdAt || new Date().toISOString(),
-        };
+        const formattedLead = mapRawLead(data.lead || {});
 
         if (editingLeadId) {
           setLeads((prev) =>
@@ -609,37 +600,114 @@ function SalesContent() {
         },
         ...prev,
       ]);
-    } else if (modalType === 'proposal') {
-      const matchingLead = leads.find(
-        (l) => l.name.trim().toLowerCase() === f1.trim().toLowerCase()
-      );
-      const record: ProposalRecord = {
-        id: editingProposalId || Date.now().toString(),
-        leadId: matchingLead?.id,
-        leadName: f1.trim(),
-        mail: f2.trim() || matchingLead?.email || 'client@company.com',
-        stage: f3.trim() || 'Proposal',
-        status: proposalStatusInput || 'Sent',
-        uploadedOn: today,
-        proposalFile: f4.trim() || 'proposal_v1.pdf',
-      };
+      setModalType(null);
+      return;
+    }
 
-      setProposals((prev) => {
-        const existsIdx = prev.findIndex(
-          (p) =>
-            p.id === record.id ||
-            (record.leadId && p.leadId === record.leadId) ||
-            p.leadName.trim().toLowerCase() === record.leadName.trim().toLowerCase()
+    if (modalType === 'proposal') {
+      const cleanName = f1.trim();
+      const cleanEmail = f2.trim();
+      const targetStage: LeadStage =
+        f3.trim().toLowerCase() === 'won' ? 'Won' : 'Proposal';
+
+      setSavingLead(true);
+      try {
+        let matchedLead = leads.find(
+          (l) =>
+            l.name.trim().toLowerCase() === cleanName.toLowerCase() ||
+            (cleanEmail &&
+              (l.email || '').trim().toLowerCase() === cleanEmail.toLowerCase())
         );
-        if (existsIdx >= 0) {
-          const copy = [...prev];
-          copy[existsIdx] = { ...copy[existsIdx], ...record };
-          return copy;
+
+        if (!matchedLead) {
+          const createRes = await fetch('/api/leads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: cleanName,
+              email: cleanEmail || null,
+              stage: targetStage,
+              source: 'Proposal',
+              assignedTo: currentUser.name || null,
+              notes: `Created from Proposal tab (${f4.trim() || 'proposal_v1.pdf'})`,
+            }),
+          });
+          const createData = await createRes.json();
+          if (!createRes.ok) {
+            throw new Error(
+              createData.error || 'Failed to sync lead into Pipeline.'
+            );
+          }
+          matchedLead = mapRawLead(createData.lead || {});
+          setLeads((prev) => [matchedLead!, ...prev]);
+        } else if (matchedLead.stage !== targetStage) {
+          const patchRes = await fetch(`/api/leads/${matchedLead.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              stage: targetStage,
+              ...(cleanEmail && !matchedLead.email ? { email: cleanEmail } : {}),
+            }),
+          });
+          const patchData = await patchRes.json();
+          if (patchRes.ok && patchData.lead) {
+            matchedLead = mapRawLead(patchData.lead);
+            setLeads((prev) =>
+              prev.map((item) =>
+                item.id === matchedLead!.id ? matchedLead! : item
+              )
+            );
+          } else {
+            matchedLead = { ...matchedLead, stage: targetStage };
+            setLeads((prev) =>
+              prev.map((item) =>
+                item.id === matchedLead!.id ? matchedLead! : item
+              )
+            );
+          }
         }
-        return [record, ...prev];
-      });
-      setEditingProposalId(null);
-    } else if (modalType === 'campaign') {
+
+        const record: ProposalRecord = {
+          id: editingProposalId || `prop-${Date.now()}`,
+          leadId: matchedLead.id,
+          leadName: cleanName,
+          mail: cleanEmail || matchedLead.email || '—',
+          stage: matchedLead.stage,
+          status: proposalStatusInput || 'Sent',
+          uploadedOn: today,
+          proposalFile: f4.trim() || 'proposal_v1.pdf',
+        };
+
+        setProposals((prev) => {
+          const existsIdx = prev.findIndex(
+            (p) =>
+              p.id === record.id ||
+              (record.leadId && p.leadId === record.leadId) ||
+              p.leadName.trim().toLowerCase() === record.leadName.trim().toLowerCase()
+          );
+          if (existsIdx >= 0) {
+            const copy = [...prev];
+            copy[existsIdx] = { ...copy[existsIdx], ...record };
+            return copy;
+          }
+          return [record, ...prev];
+        });
+
+        setEditingProposalId(null);
+        setModalType(null);
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to save and sync proposal.'
+        );
+      } finally {
+        setSavingLead(false);
+      }
+      return;
+    }
+
+    if (modalType === 'campaign') {
       setCampaigns((prev) => [
         {
           id: Date.now().toString(),
@@ -1757,7 +1825,7 @@ function SalesContent() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => openModal('campaign', ['', '2026-12-03', '100', ''])}
+              onClick={() => openModal('campaign', ['', '2026-12-04', '100', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Campaign
@@ -1844,7 +1912,7 @@ function SalesContent() {
           </div>
           <button
             type="button"
-            onClick={() => openModal('followup', ['', '', '2026-12-03', ''])}
+            onClick={() => openModal('followup', ['', '', '2026-12-04', ''])}
             className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
             + Create Follow Up
