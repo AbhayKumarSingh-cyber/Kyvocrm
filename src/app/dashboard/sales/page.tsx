@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 
 type CurrentUserInfo = {
   name: string;
@@ -94,6 +94,16 @@ const PIPELINE_STAGES: Array<{
   { title: 'Negotiation', dotColor: 'bg-orange-500' },
 ];
 
+const ALL_STAGE_FILTERS: Array<'All' | LeadStage> = [
+  'All',
+  'New Leads',
+  'Qualified',
+  'Proposal',
+  'Negotiation',
+  'Won',
+  'Lost',
+];
+
 const STORAGE_KEYS = {
   partners: 'kyvo_sales_partners_v1',
   proposals: 'kyvo_sales_proposals_v1',
@@ -153,11 +163,30 @@ function mapRawLead(item: Record<string, unknown>): LeadItem {
   };
 }
 
+function getStageBadgeClass(stage: LeadStage): string {
+  switch (stage) {
+    case 'Won':
+      return 'bg-emerald-50 text-emerald-700';
+    case 'Lost':
+      return 'bg-rose-50 text-rose-700';
+    case 'Proposal':
+      return 'bg-amber-50 text-amber-700';
+    case 'Qualified':
+      return 'bg-purple-50 text-purple-700';
+    case 'Negotiation':
+      return 'bg-orange-50 text-orange-700';
+    default:
+      return 'bg-blue-50 text-blue-700';
+  }
+}
+
 function SalesContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const activeTab = searchParams.get('tab') || 'dashboard';
 
   const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState<'All' | LeadStage>('All');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
 
@@ -314,7 +343,6 @@ function SalesContent() {
     }
   }, [activeTab, fetchLeadsFromDb]);
 
-  // Combined Proposals: Pipeline leads at Proposal stage + manually added/updated proposals
   const syncedProposals: ProposalRecord[] = React.useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
 
@@ -367,6 +395,11 @@ function SalesContent() {
       .join('')
       .toUpperCase()
       .slice(0, 2) || 'AK';
+
+  const goToTab = (tab: string) => {
+    setSearch('');
+    router.push(`/dashboard/sales?tab=${tab}`);
+  };
 
   const openModal = (
     type: NonNullable<typeof modalType>,
@@ -1000,7 +1033,14 @@ function SalesContent() {
               Live Sales Pipeline &amp; Lead Overview
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => goToTab('all-leads')}
+              className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs cursor-pointer"
+            >
+              All Leads ({leads.length})
+            </button>
             <button
               type="button"
               onClick={fetchLeadsFromDb}
@@ -1020,7 +1060,10 @@ function SalesContent() {
 
         {/* 5 Top Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
+          <div
+            onClick={() => goToTab('pipeline')}
+            className="bg-white border border-slate-200/80 hover:border-orange-300 rounded-2xl p-5 shadow-2xs cursor-pointer transition"
+          >
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-3">
               <span className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
@@ -1035,7 +1078,10 @@ function SalesContent() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
+          <div
+            onClick={() => goToTab('won-leads')}
+            className="bg-white border border-slate-200/80 hover:border-orange-300 rounded-2xl p-5 shadow-2xs cursor-pointer transition"
+          >
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-3">
               <span className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
@@ -1053,7 +1099,13 @@ function SalesContent() {
             </p>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
+          <div
+            onClick={() => {
+              setStageFilter('Lost');
+              goToTab('all-leads');
+            }}
+            className="bg-white border border-slate-200/80 hover:border-orange-300 rounded-2xl p-5 shadow-2xs cursor-pointer transition"
+          >
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-3">
               <span className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
@@ -1068,7 +1120,10 @@ function SalesContent() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
+          <div
+            onClick={() => goToTab('partners')}
+            className="bg-white border border-slate-200/80 hover:border-orange-300 rounded-2xl p-5 shadow-2xs cursor-pointer transition"
+          >
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-3">
               <span className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
@@ -1086,7 +1141,13 @@ function SalesContent() {
             </p>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
+          <div
+            onClick={() => {
+              setStageFilter('All');
+              goToTab('all-leads');
+            }}
+            className="bg-white border border-slate-200/80 hover:border-orange-300 rounded-2xl p-5 shadow-2xs cursor-pointer transition"
+          >
             <div className="flex items-center justify-between text-slate-700 text-sm font-semibold mb-3">
               <span className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-lg bg-orange-50 text-orange-500 flex items-center justify-center">
@@ -1099,8 +1160,8 @@ function SalesContent() {
             <div className="text-3xl font-bold text-slate-900 mb-2">
               {leads.length}
             </div>
-            <p className="text-xs text-slate-400">
-              {campaigns.length} active campaign(s)
+            <p className="text-xs text-orange-600 font-medium">
+              Click to view all {leads.length} leads →
             </p>
           </div>
         </div>
@@ -1148,18 +1209,32 @@ function SalesContent() {
           </div>
 
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center gap-3 mb-4">
-              <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
-                ⚡
-              </span>
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Recent Leads
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Latest leads stored in database
-                </p>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
+                  ⚡
+                </span>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Recent Leads
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Showing latest 4 of {leads.length} leads
+                  </p>
+                </div>
               </div>
+              {leads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageFilter('All');
+                    goToTab('all-leads');
+                  }}
+                  className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                >
+                  View All ({leads.length}) →
+                </button>
+              )}
             </div>
 
             {leads.length === 0 ? (
@@ -1186,7 +1261,9 @@ function SalesContent() {
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="text-right">
-                        <span className="px-2.5 py-1 rounded-full font-semibold bg-orange-50 text-orange-700">
+                        <span
+                          className={`px-2.5 py-1 rounded-full font-semibold ${getStageBadgeClass(l.stage)}`}
+                        >
                           {l.stage}
                         </span>
                         {l.value > 0 && (
@@ -1215,6 +1292,209 @@ function SalesContent() {
     );
   }
 
+  // ALL LEADS VIEW (Shows every single lead across all stages)
+  if (activeTab === 'all-leads') {
+    const filteredAllLeads = leads
+      .filter((l) => {
+        const stageMatch = stageFilter === 'All' || l.stage === stageFilter;
+        const q = search.trim().toLowerCase();
+        const searchMatch =
+          !q ||
+          l.name.toLowerCase().includes(q) ||
+          (l.email || '').toLowerCase().includes(q) ||
+          (l.phone || '').toLowerCase().includes(q) ||
+          (l.company || '').toLowerCase().includes(q) ||
+          l.stage.toLowerCase().includes(q);
+        return stageMatch && searchMatch;
+      })
+      .sort((a, b) =>
+        sortOrder === 'newest'
+          ? b.createdAt.localeCompare(a.createdAt)
+          : a.createdAt.localeCompare(b.createdAt)
+      );
+
+    return (
+      <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              All Leads ({leads.length})
+            </h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Complete directory of all leads across every stage
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => goToTab('dashboard')}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
+            >
+              ← Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={fetchLeadsFromDb}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('lead', ['', '', 'New Leads', ''])}
+              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-xl cursor-pointer"
+            >
+              + New Lead
+            </button>
+          </div>
+        </div>
+
+        {leadError && (
+          <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {leadError}
+          </div>
+        )}
+
+        {/* Stage Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          {ALL_STAGE_FILTERS.map((st) => {
+            const count =
+              st === 'All'
+                ? leads.length
+                : leads.filter((l) => l.stage === st).length;
+            const active = stageFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStageFilter(st)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition ${
+                  active
+                    ? 'bg-orange-500 text-white border-orange-500'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {st} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 mb-6">
+          <input
+            type="text"
+            placeholder="Search by name, email, phone, company..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-full sm:w-72"
+          />
+          <button
+            type="button"
+            onClick={() =>
+              setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
+            }
+            className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 cursor-pointer"
+          >
+            ≡ {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
+          </button>
+        </div>
+
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
+          <table className="w-full text-left border-collapse min-w-[720px]">
+            <thead>
+              <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                <th className="py-3.5 px-5">LEAD</th>
+                <th className="py-3.5 px-5">CONTACT</th>
+                <th className="py-3.5 px-5">SOURCE</th>
+                <th className="py-3.5 px-5">VALUE</th>
+                <th className="py-3.5 px-5">STAGE</th>
+                <th className="py-3.5 px-5 text-right">ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingLeads ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                    Loading all leads...
+                  </td>
+                </tr>
+              ) : filteredAllLeads.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                    No leads match your current filter or search.
+                  </td>
+                </tr>
+              ) : (
+                filteredAllLeads.map((item) => (
+                  <tr
+                    key={item.id}
+                    className="border-b last:border-b-0 text-sm text-slate-700"
+                  >
+                    <td className="py-3.5 px-5">
+                      <p className="font-semibold text-slate-900">{item.name}</p>
+                      {item.company && (
+                        <p className="text-xs text-slate-400">{item.company}</p>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-5 text-xs">
+                      <p>{item.phone || '—'}</p>
+                      <p className="text-slate-400">{item.email || '—'}</p>
+                    </td>
+                    <td className="py-3.5 px-5 text-xs">
+                      {item.source || 'Website'}
+                    </td>
+                    <td className="py-3.5 px-5 font-semibold text-slate-900">
+                      ₹{(item.value || 0).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <select
+                        disabled={updatingLeadId === item.id}
+                        value={item.stage}
+                        onChange={(e) =>
+                          handleStageChange(
+                            item.id,
+                            normalizeLeadStage(e.target.value)
+                          )
+                        }
+                        className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
+                      >
+                        <option value="New Leads">New Leads</option>
+                        <option value="Qualified">Qualified</option>
+                        <option value="Proposal">Proposal</option>
+                        <option value="Negotiation">Negotiation</option>
+                        <option value="Won">Won</option>
+                        <option value="Lost">Lost</option>
+                      </select>
+                    </td>
+                    <td className="py-3.5 px-5 text-right space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditLeadModal(item)}
+                        className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingLeadId === item.id}
+                        onClick={() => handleDeleteLead(item.id)}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {renderSharedModal()}
+      </div>
+    );
+  }
+
   // 2. PIPELINE VIEW (Database-Backed with Edit/Update)
   if (activeTab === 'pipeline') {
     const filteredLeads = leads.filter(
@@ -1227,11 +1507,23 @@ function SalesContent() {
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Pipeline</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Track, edit, and manage leads through your sales stages
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Pipeline</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Track, edit, and manage leads through your sales stages ({leads.length} total leads)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setStageFilter('All');
+              goToTab('all-leads');
+            }}
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer"
+          >
+            View All Leads ({leads.length}) →
+          </button>
         </div>
 
         {leadError && (
@@ -1674,7 +1966,7 @@ function SalesContent() {
     );
   }
 
-  // 5. PROPOSAL VIEW (Synced with Pipeline 'Proposal' Stage + Persistent Proposals)
+  // 5. PROPOSAL VIEW
   if (activeTab === 'proposal') {
     const filteredProposals = syncedProposals.filter(
       (item) =>
@@ -1825,7 +2117,7 @@ function SalesContent() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => openModal('campaign', ['', '2026-12-04', '100', ''])}
+              onClick={() => openModal('campaign', ['', '2026-12-06', '100', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Campaign
@@ -1912,7 +2204,7 @@ function SalesContent() {
           </div>
           <button
             type="button"
-            onClick={() => openModal('followup', ['', '', '2026-12-04', ''])}
+            onClick={() => openModal('followup', ['', '', '2026-12-06', ''])}
             className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
             + Create Follow Up
