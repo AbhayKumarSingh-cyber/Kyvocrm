@@ -8,6 +8,7 @@ type MenuItem = {
   label: string;
   href: string;
   icon: string;
+  tabKey?: string;
 };
 
 type MenuSection = {
@@ -171,32 +172,32 @@ const SIDEBAR_MENUS: Record<string, MenuSection[]> = {
     {
       title: 'MAIN',
       items: [
-        { label: 'Dashboard', href: '/billing/dashboard', icon: '⊞' },
+        { label: 'Dashboard', href: '/billing/revenue?tab=dashboard', icon: '⊞', tabKey: 'dashboard' },
       ],
     },
     {
       title: 'FINANCE',
       items: [
-        { label: 'Revenue', href: '/billing/revenue', icon: '💰' },
-        { label: 'Expense', href: '/billing/expense', icon: '🧾' },
-        { label: 'Salaries', href: '/billing/salaries', icon: '💵' },
+        { label: 'Revenue', href: '/billing/revenue?tab=revenue', icon: '💰', tabKey: 'revenue' },
+        { label: 'Expense', href: '/billing/revenue?tab=expense', icon: '🧾', tabKey: 'expense' },
+        { label: 'Salaries', href: '/billing/revenue?tab=salaries', icon: '💵', tabKey: 'salaries' },
       ],
     },
     {
       title: 'BILLING',
       items: [
-        { label: 'Clients', href: '/billing/clients', icon: '👥' },
-        { label: 'Projects', href: '/billing/projects', icon: '💼' },
-        { label: 'Products', href: '/billing/products', icon: '📦' },
-        { label: 'Customers', href: '/billing/customers', icon: '👤' },
-        { label: 'Invoices', href: '/billing/invoices', icon: '🧾' },
-        { label: 'Reports', href: '/billing/reports', icon: '📄' },
+        { label: 'Clients', href: '/billing/revenue?tab=clients', icon: '👥', tabKey: 'clients' },
+        { label: 'Projects', href: '/billing/revenue?tab=projects', icon: '💼', tabKey: 'projects' },
+        { label: 'Products', href: '/billing/revenue?tab=products', icon: '📦', tabKey: 'products' },
+        { label: 'Customers', href: '/billing/revenue?tab=customers', icon: '👤', tabKey: 'customers' },
+        { label: 'Invoices', href: '/billing/revenue?tab=invoices', icon: '🧾', tabKey: 'invoices' },
+        { label: 'Reports', href: '/billing/revenue?tab=reports', icon: '📄', tabKey: 'reports' },
       ],
     },
     {
       title: 'ADMINISTRATION',
       items: [
-        { label: 'Team', href: '/billing/team', icon: '👥' },
+        { label: 'Team', href: '/billing/revenue?tab=team', icon: '👥', tabKey: 'team' },
       ],
     },
   ],
@@ -278,7 +279,6 @@ function SidebarContent() {
   const policy = getRolePolicy(currentUser.role);
   const rawSections = SIDEBAR_MENUS[activeSectionKey] || SIDEBAR_MENUS.overview;
 
-  // Role-based filtering of sidebar sections & links
   const sections = rawSections
     .map((section) => {
       const filteredItems = section.items.filter((item) => {
@@ -317,10 +317,18 @@ function SidebarContent() {
     return 'bg-[#fdfbf0] text-[#b45309] font-semibold';
   };
 
+  const isMenuItemActive = (item: MenuItem) => {
+    if (activeSectionKey === 'accounts' && item.tabKey) {
+      if (pathname !== '/billing/revenue') return false;
+      const effectiveTab = currentTab || 'dashboard';
+      return effectiveTab === item.tabKey;
+    }
+    return currentFullUrl === item.href || pathname === item.href;
+  };
+
   return (
     <aside className="w-60 bg-white border-r border-gray-200 flex flex-col justify-between min-h-screen select-none shrink-0">
       <div>
-        {/* Brand Logo Header */}
         <div className="h-16 px-5 flex items-center justify-between border-b border-gray-100">
           <Link href="/dashboard" className="flex items-center gap-2.5">
             <span className="bg-amber-400 text-black font-extrabold text-xs px-2 py-1.5 rounded-md tracking-tight">
@@ -335,7 +343,6 @@ function SidebarContent() {
           </span>
         </div>
 
-        {/* Dynamic Menu Sections */}
         <nav className="p-4 space-y-6">
           {sections.map((section) => (
             <div key={section.title}>
@@ -344,8 +351,7 @@ function SidebarContent() {
               </p>
               <ul className="space-y-1">
                 {section.items.map((item) => {
-                  const isActive =
-                    currentFullUrl === item.href || pathname === item.href;
+                  const isActive = isMenuItemActive(item);
                   return (
                     <li key={item.label}>
                       <Link
@@ -368,7 +374,6 @@ function SidebarContent() {
         </nav>
       </div>
 
-      {/* Bottom User Profile Footer + Logout */}
       <div className="p-4 border-t border-gray-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-full bg-amber-400 text-black font-bold text-xs flex items-center justify-center shrink-0">

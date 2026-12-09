@@ -34,6 +34,8 @@ model Lead {
   nextFollowUp String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([stage])
 }
 
 model HrmsRecord {
@@ -53,4 +55,124 @@ model HrmsConfig {
   geofenceEnabled  Boolean  @default(false)
   biometricEnabled Boolean  @default(true)
   updatedAt        DateTime @updatedAt
+}
+
+model Revenue {
+  id          String   @id @default(cuid())
+  date        String
+  revenueType String
+  client      String
+  project     String   @default("General")
+  product     String   @default("Service")
+  category    String   @default("Manual Entry")
+  amount      Float    @default(0)
+  department  String   @default("Sales")
+  sourceRef   String?  @unique
+  leadId      String?
+  invoiceId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([category])
+  @@index([date])
+}
+
+model Expense {
+  id         String   @id @default(cuid())
+  date       String
+  title      String
+  vendor     String   @default("Vendor")
+  categories String   @default("General")
+  amount     Float    @default(0)
+  department String   @default("Operations")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([date])
+}
+
+model Salary {
+  id          String   @id @default(cuid())
+  employee    String
+  role        String   @default("Team Member")
+  phoneNumber String   @default("")
+  month       String
+  monthlyPay  Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([month])
+}
+
+model Client {
+  id             String   @id @default(cuid())
+  companyName    String
+  contactPerson  String
+  phoneNumber    String   @default("")
+  totalDealValue Float    @default(0)
+  activeProjects Int      @default(0)
+  status         String   @default("Active")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+}
+
+model AccountProject {
+  id          String   @id @default(cuid())
+  projectName String
+  companyName String
+  budget      Float    @default(0)
+  amountDue   Float    @default(0)
+  progress    String   @default("0%")
+  status      String   @default("Active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  productName String
+  type        String   @default("Subscription")
+  pricing     Float    @default(0)
+  customers   Int      @default(0)
+  totalSales  Float    @default(0)
+  status      String   @default("Active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  customer  String
+  phone     String   @default("")
+  email     String   @default("")
+  product   String   @default("CRM Suite")
+  amount    Float    @default(0)
+  purchased String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Invoice {
+  id           String   @id @default(cuid())
+  clientVendor String
+  invoiceId    String   @unique
+  amount       Float    @default(0)
+  issueDate    String
+  dueDate      String
+  source       String   @default("Billing")
+  status       String   @default("Pending")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status])
+}
+
+model SavedReport {
+  id        String   @id @default(cuid())
+  report    String
+  type      String   @default("Profit & Loss")
+  period    String
+  generated String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
