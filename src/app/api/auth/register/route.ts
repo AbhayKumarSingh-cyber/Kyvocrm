@@ -1,9 +1,24 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
+import { requireRole } from '@/lib/auth';
+
+const ALLOWED_ROLES = [
+  'Super Admin',
+  'HR Manager',
+  'Sales Executive',
+  'Project Manager',
+  'Accounts Lead',
+  'Team Member',
+] as const;
 
 export async function POST(req: Request) {
   try {
+    const { errorResponse } = await requireRole(['Super Admin', 'HR Manager']);
+    if (errorResponse) {
+      return errorResponse;
+    }
+
     const { name, email, role, password } = await req.json();
 
     if (!name?.trim() || !email?.trim() || !password?.trim()) {
@@ -13,7 +28,21 @@ export async function POST(req: Request) {
       );
     }
 
+    if (password.trim().length < 6) {
+      return NextResponse.json(
+        { error: 'Password must be at least 6 characters.' },
+        { status: 400 }
+      );
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
+    const matchedRole =
+      typeof role === 'string'
+        ? ALLOWED_ROLES.find(
+            (r) => r.toLowerCase() === role.trim().toLowerCase()
+          )
+        : undefined;
+    const assignedRole = matchedRole || 'Team Member';
 
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -21,7 +50,7 @@ export async function POST(req: Request) {
 
     if (existingUser) {
       return NextResponse.json(
-        { error: 'An account with this email already exists. Please Sign In.' },
+        { error: 'An account with this email already exists.' },
         { status: 409 }
       );
     }
@@ -32,7 +61,7 @@ export async function POST(req: Request) {
       data: {
         name: name.trim(),
         email: normalizedEmail,
-        role: role || 'Team Member',
+        role: assignedRole,
         password: hashedPassword,
       },
       select: {
@@ -47,7 +76,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error('Register error:', err);
     return NextResponse.json(
-      { error: 'Failed to create account. Please try again.' },
+      { error: 'Failed to create member account.' },
       { status: 500 }
     );
   }
