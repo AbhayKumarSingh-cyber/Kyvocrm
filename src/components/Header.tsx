@@ -13,32 +13,45 @@ const TOP_TABS: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'accounts', label: 'Accounts', href: '/billing/revenue' },
 ];
 
+const clearClientAuth = () => {
+  try {
+    localStorage.removeItem('kyvo_current_user');
+    sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
+  document.cookie = 'kyvo_auth=; path=/; max-age=0; SameSite=Lax';
+};
+
 export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [currentUser, setCurrentUser] = useState({
     name: '',
     email: '',
-    role: 'Team Member',
+    role: '',
   });
 
   useEffect(() => {
+    if (loggingOut) return;
+
     const syncUser = () => {
       const saved = localStorage.getItem('kyvo_current_user');
       if (!saved) {
-        document.cookie = 'kyvo_auth=; path=/; max-age=0';
-        router.replace('/login');
+        clearClientAuth();
+        window.location.assign('/login');
         return;
       }
 
       try {
         const parsed = JSON.parse(saved);
         if (!parsed?.name) {
-          document.cookie = 'kyvo_auth=; path=/; max-age=0';
-          router.replace('/login');
+          clearClientAuth();
+          window.location.assign('/login');
           return;
         }
 
@@ -49,22 +62,20 @@ export default function Header() {
           role: userRole,
         });
 
-        // Agar user kisi unauthorized module ka URL khol le toh redirect karein
         if (!canAccessPath(userRole, pathname)) {
           const policy = getRolePolicy(userRole);
           router.replace(policy.defaultHome);
         }
       } catch {
-        localStorage.removeItem('kyvo_current_user');
-        document.cookie = 'kyvo_auth=; path=/; max-age=0';
-        router.replace('/login');
+        clearClientAuth();
+        window.location.assign('/login');
       }
     };
 
     syncUser();
     window.addEventListener('storage', syncUser);
     return () => window.removeEventListener('storage', syncUser);
-  }, [pathname, router]);
+  }, [pathname, router, loggingOut]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -76,15 +87,25 @@ export default function Header() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('kyvo_current_user');
-    document.cookie = 'kyvo_auth=; path=/; max-age=0';
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
     setMenuOpen(false);
-    router.replace('/login');
-    router.refresh();
+
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      // still clear client state and redirect
+    } finally {
+      clearClientAuth();
+      window.location.assign('/login');
+    }
   };
 
-  const policy = getRolePolicy(currentUser.role);
+  const policy = getRolePolicy(currentUser.role || 'Team Member');
   const visibleTabs = TOP_TABS.filter((tab) =>
     policy.allowedModules.includes(tab.key)
   );
@@ -99,7 +120,6 @@ export default function Header() {
 
   return (
     <header className="h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between gap-4">
-      {/* Top Navigation Tabs (Filtered by Role) */}
       <nav className="flex items-center gap-2 overflow-x-auto">
         {visibleTabs.map((tab) => {
           const isActive =
@@ -123,7 +143,6 @@ export default function Header() {
         })}
       </nav>
 
-      {/* Right Utility & Dynamic User Profile */}
       <div className="flex items-center gap-4 shrink-0">
         <button
           type="button"
@@ -152,9 +171,11 @@ export default function Header() {
             </div>
             <div className="leading-tight">
               <p className="text-sm font-semibold text-gray-900">
-                {currentUser.name || 'Loading...'}
+                {currentUser.name || 'Signing out...'}
               </p>
-              <p className="text-xs text-gray-500">{currentUser.role}</p>
+              <p className="text-xs text-gray-500">
+                {currentUser.role || ''}
+              </p>
             </div>
             <span className="text-xs text-gray-400 ml-0.5">▾</span>
           </button>
@@ -183,10 +204,11 @@ export default function Header() {
               )}
               <button
                 type="button"
+                disabled={loggingOut}
                 onClick={handleLogout}
-                className="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                className="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                Sign Out / Logout
+                {loggingOut ? 'Signing Out...' : 'Sign Out / Logout'}
               </button>
             </div>
           )}
