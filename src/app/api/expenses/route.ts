@@ -9,6 +9,7 @@ export async function GET() {
     });
     return NextResponse.json({ expenses });
   } catch (error) {
+    console.error('GET /api/expenses error:', error);
     return NextResponse.json(
       { error: 'Failed to fetch expenses' },
       { status: 500 }
@@ -19,25 +20,33 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    if (!body.paidTo || body.amount === undefined) {
+    const title = String(body.title || body.paidTo || '').trim();
+    const vendor = String(body.vendor || body.paidTo || 'Vendor').trim();
+    const categories = String(
+      body.categories || body.category || 'General'
+    ).trim();
+
+    if (!title || body.amount === undefined || body.amount === '') {
       return NextResponse.json(
-        { error: 'Paid To and Amount are required' },
+        { error: 'Title / Paid To and Amount are required' },
         { status: 400 }
       );
     }
 
     const expense = await prisma.expense.create({
       data: {
-        date: body.date || new Date().toISOString().split('T')[0],
-        category: body.category || 'General',
-        paidTo: String(body.paidTo).trim(),
+        date: String(body.date || new Date().toISOString().split('T')[0]),
+        title,
+        vendor: vendor || 'Vendor',
+        categories: categories || 'General',
         amount: Math.max(0, Number(body.amount) || 0),
-        department: body.department || 'General',
+        department: String(body.department || 'Operations').trim() || 'Operations',
       },
     });
 
     return NextResponse.json({ expense }, { status: 201 });
   } catch (error) {
+    console.error('POST /api/expenses error:', error);
     return NextResponse.json(
       { error: 'Failed to create expense' },
       { status: 500 }
