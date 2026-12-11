@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
+import { requireRole } from '@/lib/auth';
+
+const TEAM_ADMIN_ROLES = ['Super Admin', 'Admin', 'HR'];
 
 const publicUserSelect = {
   id: true,
@@ -15,6 +19,9 @@ const publicUserSelect = {
 };
 
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireRole(TEAM_ADMIN_ROLES);
+  if (errorResponse) return errorResponse;
+
   try {
     const q = (req.nextUrl.searchParams.get('q') || '').trim().toLowerCase();
 
@@ -52,6 +59,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireRole(TEAM_ADMIN_ROLES);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
     const name = String(body.name || '').trim();
@@ -64,6 +74,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rawPassword = String(body.password || 'ChangeMe@123');
+    const hashedPassword = await bcrypt.hash(rawPassword, 10);
+
     const created = await prisma.user.create({
       data: {
         name,
@@ -73,7 +86,7 @@ export async function POST(req: NextRequest) {
         role: String(body.role || 'Team Member').trim() || 'Team Member',
         status: String(body.status || 'Active').trim() || 'Active',
         crmAccess: String(body.crmAccess || 'All CRMs').trim() || 'All CRMs',
-        password: String(body.password || 'ChangeMe@123'),
+        password: hashedPassword,
       },
       select: publicUserSelect,
     });
