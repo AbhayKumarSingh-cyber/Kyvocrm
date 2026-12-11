@@ -70,6 +70,17 @@ export default function RevenuePage() {
     fetchRevenues();
   }, [fetchRevenues]);
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen, saving]);
+
   const filteredData = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return data;
@@ -92,6 +103,7 @@ export default function RevenuePage() {
   );
 
   const handleSyncWonLeads = async () => {
+    if (syncing) return;
     setSyncing(true);
     setError(null);
     try {
@@ -114,6 +126,8 @@ export default function RevenuePage() {
 
   const handleAddRevenue = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+
     const numericAmount = Number(amount);
     if (
       !revenueType.trim() ||
@@ -129,21 +143,18 @@ export default function RevenuePage() {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/accounts', {
+      const res = await fetch('/api/revenue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          entity: 'revenue',
-          payload: {
-            date: date || new Date().toISOString().split('T')[0],
-            revenueType: revenueType.trim(),
-            client: client.trim() || 'Direct Client',
-            project: project.trim() || 'General',
-            product: product.trim() || 'Service',
-            category: category.trim() || 'Manual Entry',
-            amount: numericAmount,
-            department: department.trim() || 'Sales',
-          },
+          date: date || new Date().toISOString().split('T')[0],
+          revenueType: revenueType.trim(),
+          client: client.trim() || 'Direct Client',
+          project: project.trim() || 'General',
+          product: product.trim() || 'Service',
+          category: category.trim() || 'Manual Entry',
+          amount: numericAmount,
+          department: department.trim() || 'Sales',
         }),
       });
       const json = await res.json();
@@ -166,13 +177,13 @@ export default function RevenuePage() {
   };
 
   const handleDeleteRevenue = async (id: string) => {
+    if (deletingId) return;
     setDeletingId(id);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/accounts?entity=revenue&id=${encodeURIComponent(id)}`,
-        { method: 'DELETE' }
-      );
+      const res = await fetch(`/api/revenue/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || 'Failed to delete revenue');
@@ -221,7 +232,10 @@ export default function RevenuePage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setError(null);
+              setIsModalOpen(true);
+            }}
             className="bg-amber-400 hover:bg-amber-500 text-black font-medium px-4 py-2 rounded-lg text-sm shadow-sm cursor-pointer"
           >
             + Add Revenue
@@ -258,7 +272,7 @@ export default function RevenuePage() {
         </span>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">

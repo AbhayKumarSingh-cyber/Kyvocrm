@@ -63,6 +63,17 @@ export default function BillingSalariesPage() {
     fetchSalaries();
   }, [fetchSalaries]);
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen, saving]);
+
   const filteredData = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.filter((item) => {
@@ -96,6 +107,8 @@ export default function BillingSalariesPage() {
 
   const handleAddSalary = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+
     const numericPay = Number(monthlyPay);
     if (!employee.trim() || !Number.isFinite(numericPay) || numericPay <= 0) {
       setError('Please enter an employee name and monthly pay greater than 0.');
@@ -105,19 +118,16 @@ export default function BillingSalariesPage() {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/accounts', {
+      const res = await fetch('/api/salaries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          entity: 'salary',
-          payload: {
-            employee: employee.trim(),
-            role: role.trim() || 'Team Member',
-            phoneNumber: phoneNumber.trim(),
-            month: month.trim() || 'Dec 2026',
-            monthlyPay: numericPay,
-            status,
-          },
+          employee: employee.trim(),
+          role: role.trim() || 'Team Member',
+          phoneNumber: phoneNumber.trim(),
+          month: month.trim() || 'Dec 2026',
+          monthlyPay: numericPay,
+          status,
         }),
       });
       const json = await res.json();
@@ -139,25 +149,22 @@ export default function BillingSalariesPage() {
   };
 
   const handleToggleStatus = async (item: SalaryRecord) => {
+    if (updatingId) return;
     const nextStatus: 'Paid' | 'Pending' =
       item.status === 'Paid' ? 'Pending' : 'Paid';
     setUpdatingId(item.id);
     setError(null);
     try {
-      const res = await fetch('/api/accounts', {
+      const res = await fetch(`/api/salaries/${encodeURIComponent(item.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          entity: 'salary',
-          id: item.id,
-          payload: {
-            employee: item.employee,
-            role: item.role,
-            phoneNumber: item.phoneNumber,
-            month: item.month,
-            monthlyPay: item.monthlyPay,
-            status: nextStatus,
-          },
+          employee: item.employee,
+          role: item.role,
+          phoneNumber: item.phoneNumber,
+          month: item.month,
+          monthlyPay: item.monthlyPay,
+          status: nextStatus,
         }),
       });
       const json = await res.json();
@@ -177,13 +184,13 @@ export default function BillingSalariesPage() {
   };
 
   const handleDeleteSalary = async (id: string) => {
+    if (deletingId) return;
     setDeletingId(id);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/accounts?entity=salary&id=${encodeURIComponent(id)}`,
-        { method: 'DELETE' }
-      );
+      const res = await fetch(`/api/salaries/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || 'Failed to delete salary record');
@@ -224,7 +231,10 @@ export default function BillingSalariesPage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setError(null);
+              setIsModalOpen(true);
+            }}
             className="bg-amber-400 hover:bg-amber-500 text-black font-medium px-4 py-2 rounded-lg text-sm shadow-sm cursor-pointer"
           >
             + Add Salary
@@ -289,7 +299,7 @@ export default function BillingSalariesPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
