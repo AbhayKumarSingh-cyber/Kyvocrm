@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 
 export const SESSION_COOKIE_NAME = 'db_session';
+const DEFAULT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 export type SessionUser = {
   id: string;
@@ -12,14 +13,24 @@ export type SessionUser = {
   role: string;
   department: string;
   crmAccess: string;
+  exp?: number;
 };
 
 function getSecret(): string {
-  return process.env.AUTH_SECRET || 'dev-only-change-in-production-secret';
+  const secret = process.env.AUTH_SECRET;
+  if (secret && secret.trim().length > 0) {
+    return secret.trim();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_SECRET is required in production');
+  }
+  return 'dev-only-change-in-production-secret';
 }
 
-export function signSession(payload: SessionUser): string {
-  const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
+export function signSession(payload: Omit<SessionUser, 'exp'>): string {
+  const exp = Date.now() + DEFAULT_MAX_AGE_MS;
+  const fullPayload: SessionUser = { ...payload, exp };
+  const data = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSecret())
     .update(data)
@@ -44,9 +55,15 @@ export function verifySession(token: string | undefined): SessionUser | null {
   if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    const parsed = JSON.parse(
+      Buffer.from(data, 'base64url').toString('utf8')
+    ) as SessionUser;
+
     if (!parsed?.id || !parsed?.role) return null;
-    return parsed as SessionUser;
+    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
