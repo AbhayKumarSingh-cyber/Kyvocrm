@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { getRolePolicy } from '@/lib/permissions';
 
 type MenuItem = {
@@ -203,10 +203,19 @@ const SIDEBAR_MENUS: Record<string, MenuSection[]> = {
   ],
 };
 
+const clearClientAuth = () => {
+  try {
+    localStorage.removeItem('kyvo_current_user');
+    sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
+  document.cookie = 'kyvo_auth=; path=/; max-age=0; SameSite=Lax';
+};
+
 function SidebarContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const router = useRouter();
 
   const currentTab = searchParams.get('tab');
   const isOverview = pathname === '/dashboard';
@@ -219,6 +228,7 @@ function SidebarContent() {
       ? `${pathname}?tab=dashboard`
       : pathname;
 
+  const [loggingOut, setLoggingOut] = useState(false);
   const [currentUser, setCurrentUser] = useState({
     name: '',
     role: 'Team Member',
@@ -243,13 +253,23 @@ function SidebarContent() {
     syncUser();
     window.addEventListener('storage', syncUser);
     return () => window.removeEventListener('storage', syncUser);
-  }, [pathname]);
+  }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('kyvo_current_user');
-    document.cookie = 'kyvo_auth=; path=/; max-age=0';
-    router.replace('/login');
-    router.refresh();
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      // still clear client state and redirect
+    } finally {
+      clearClientAuth();
+      window.location.assign('/login');
+    }
   };
 
   const initials = currentUser.name
@@ -390,11 +410,13 @@ function SidebarContent() {
         </div>
 
         <button
+          type="button"
+          disabled={loggingOut}
           onClick={handleLogout}
           title="Logout"
-          className="text-xs font-semibold text-red-600 hover:bg-red-50 px-2 py-1 rounded-md transition-colors cursor-pointer shrink-0"
+          className="text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 px-2 py-1 rounded-md transition-colors cursor-pointer shrink-0"
         >
-          Logout
+          {loggingOut ? '...' : 'Logout'}
         </button>
       </div>
     </aside>
