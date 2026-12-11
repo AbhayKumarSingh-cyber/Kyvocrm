@@ -148,7 +148,7 @@ export default function Header() {
             className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer text-left"
           >
             <div className="w-9 h-9 rounded-full bg-amber-400 text-black font-bold text-xs flex items-center justify-center shrink-0">
-              {initials || 'U'}
+              {initials || 'DB'}
             </div>
             <div className="leading-tight">
               <p className="text-sm font-semibold text-gray-900">
@@ -160,7 +160,17 @@ export default function Header() {
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 z-50">
+            <div className="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 z-50">
+              <div className="px-3.5 py-2 border-b border-gray-100 flex items-center gap-2.5">
+                <img
+                  src="/digital-bros-logo.png"
+                  alt="Digital Bros"
+                  className="w-6 h-6 rounded-md object-cover shrink-0 bg-black"
+                />
+                <span className="text-xs font-extrabold text-gray-900 truncate">
+                  Digital Bros
+                </span>
+              </div>
               {currentUser.email && (
                 <div className="px-3.5 py-2 border-b border-gray-100">
                   <p className="text-xs font-semibold text-gray-900 truncate">

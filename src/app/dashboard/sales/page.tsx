@@ -15,6 +15,7 @@ type MemberRecord = {
   name: string;
   email: string;
   role: string;
+  department?: string;
   phone: string;
   status: string;
   crm: string;
@@ -46,9 +47,11 @@ type LeadItem = {
 type PartnerRecord = {
   id: string;
   name: string;
+  company?: string;
   type: 'Individual' | 'Company';
   email: string;
   phone: string;
+  commissionPct?: number;
   status: string;
 };
 
@@ -56,9 +59,10 @@ type ProposalStatus = 'Pending' | 'Sent' | 'Accepted' | 'Rejected';
 
 type ProposalRecord = {
   id: string;
-  leadId?: string;
+  leadId?: string | null;
   leadName: string;
   mail: string;
+  value?: number;
   stage: string;
   status: ProposalStatus | string;
   uploadedOn: string;
@@ -68,6 +72,8 @@ type ProposalRecord = {
 type CampaignRecord = {
   id: string;
   title: string;
+  channel?: string;
+  budget?: number;
   date: string;
   totalSent: number;
   opened: number;
@@ -79,8 +85,9 @@ type FollowUpRecord = {
   id: string;
   title: string;
   leadName: string;
+  channel?: string;
   dueDate: string;
-  bucket: 'today' | 'overdue' | 'this_week' | 'completed';
+  bucket?: 'today' | 'overdue' | 'this_week' | 'completed';
   status: string;
 };
 
@@ -104,13 +111,6 @@ const ALL_STAGE_FILTERS: Array<'All' | LeadStage> = [
   'Lost',
 ];
 
-const STORAGE_KEYS = {
-  partners: 'kyvo_sales_partners_v1',
-  proposals: 'kyvo_sales_proposals_v1',
-  campaigns: 'kyvo_sales_campaigns_v1',
-  followUps: 'kyvo_sales_followups_v1',
-};
-
 function normalizeLeadStage(stage?: string | null): LeadStage {
   const valid: LeadStage[] = [
     'New Leads',
@@ -121,25 +121,10 @@ function normalizeLeadStage(stage?: string | null): LeadStage {
     'Lost',
   ];
   if (!stage) return 'New Leads';
-  const found = valid.find((s) => s.toLowerCase() === stage.trim().toLowerCase());
+  const found = valid.find(
+    (s) => s.toLowerCase() === stage.trim().toLowerCase()
+  );
   return found || 'New Leads';
-}
-
-function readStorage<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStorage<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {}
 }
 
 function mapRawLead(item: Record<string, unknown>): LeadItem {
@@ -149,8 +134,11 @@ function mapRawLead(item: Record<string, unknown>): LeadItem {
     company: typeof item.company === 'string' ? item.company : null,
     email: typeof item.email === 'string' ? item.email : null,
     phone: typeof item.phone === 'string' ? item.phone : null,
-    value: typeof item.value === 'number' ? item.value : Number(item.value) || 0,
-    stage: normalizeLeadStage(typeof item.stage === 'string' ? item.stage : 'New Leads'),
+    value:
+      typeof item.value === 'number' ? item.value : Number(item.value) || 0,
+    stage: normalizeLeadStage(
+      typeof item.stage === 'string' ? item.stage : 'New Leads'
+    ),
     source: typeof item.source === 'string' ? item.source : 'Website',
     assignedTo: typeof item.assignedTo === 'string' ? item.assignedTo : null,
     notes: typeof item.notes === 'string' ? item.notes : null,
@@ -160,6 +148,118 @@ function mapRawLead(item: Record<string, unknown>): LeadItem {
       typeof item.createdAt === 'string'
         ? item.createdAt
         : new Date().toISOString(),
+  };
+}
+
+function mapRawPartner(item: Record<string, unknown>): PartnerRecord {
+  const rawType = String(item.type || item.company || '').toLowerCase();
+  const type: 'Individual' | 'Company' =
+    rawType === 'individual' ? 'Individual' : 'Company';
+  return {
+    id: String(item.id),
+    name: String(item.name || 'Partner'),
+    company: typeof item.company === 'string' ? item.company : undefined,
+    type,
+    email: String(item.email || 'partner@digitalbros.com'),
+    phone: String(item.phone || '+91 98111 22233'),
+    commissionPct: Number(item.commissionPct) || 0,
+    status: String(item.status || 'Active'),
+  };
+}
+
+function mapRawProposal(item: Record<string, unknown>): ProposalRecord {
+  return {
+    id: String(item.id),
+    leadId: typeof item.leadId === 'string' ? item.leadId : null,
+    leadName: String(item.leadName || item.clientName || item.title || 'Lead'),
+    mail: String(item.mail || item.email || '—'),
+    value: Number(item.value) || 0,
+    stage: String(item.stage || 'Proposal'),
+    status: String(item.status || 'Pending'),
+    uploadedOn: String(
+      item.uploadedOn ||
+        (typeof item.createdAt === 'string'
+          ? item.createdAt.split('T')[0]
+          : new Date().toISOString().split('T')[0])
+    ),
+    proposalFile: String(item.proposalFile || 'proposal_v1.pdf'),
+  };
+}
+
+function mapRawCampaign(item: Record<string, unknown>): CampaignRecord {
+  const leadsCount = Number(item.leadsGenerated) || 0;
+  const budgetVal = Number(item.budget) || 0;
+  const fallbackSent =
+    Number(item.totalSent) ||
+    (leadsCount > 0 ? leadsCount * 10 : budgetVal > 0 ? 100 : 120);
+  return {
+    id: String(item.id),
+    title: String(item.title || item.name || 'Campaign'),
+    channel: typeof item.channel === 'string' ? item.channel : 'WhatsApp',
+    budget: budgetVal,
+    date: String(
+      item.date ||
+        (typeof item.createdAt === 'string'
+          ? item.createdAt.split('T')[0]
+          : new Date().toISOString().split('T')[0])
+    ),
+    totalSent: fallbackSent,
+    opened: Number(item.opened) || Math.max(1, Math.round(fallbackSent * 0.35)),
+    replied:
+      Number(item.replied) ||
+      (leadsCount > 0 ? leadsCount : Math.max(1, Math.round(fallbackSent * 0.1))),
+    status: String(item.status || 'Active'),
+  };
+}
+
+function mapRawFollowUp(item: Record<string, unknown>): FollowUpRecord {
+  const rawDue = String(
+    item.dueDate ||
+      item.scheduledAt ||
+      new Date().toISOString().split('T')[0]
+  );
+  const statusVal = String(item.status || 'Pending');
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  let bucket: FollowUpRecord['bucket'] = 'today';
+  if (
+    statusVal.toLowerCase() === 'completed' ||
+    statusVal.toLowerCase() === 'done'
+  ) {
+    bucket = 'completed';
+  } else if (rawDue < todayStr) {
+    bucket = 'overdue';
+  } else if (rawDue === todayStr) {
+    bucket = 'today';
+  } else {
+    bucket = 'this_week';
+  }
+
+  return {
+    id: String(item.id),
+    title: String(item.title || item.notes || 'Follow-up touchpoint'),
+    leadName: String(item.leadName || 'General Lead'),
+    channel: typeof item.channel === 'string' ? item.channel : 'Call',
+    dueDate: rawDue,
+    bucket,
+    status: statusVal,
+  };
+}
+
+function mapRawTeamMember(item: Record<string, unknown>): MemberRecord {
+  return {
+    id: String(item.id),
+    name: String(item.name || 'Team Member'),
+    email: String(item.email || '—'),
+    role: String(item.role || 'Team Member'),
+    department:
+      typeof item.department === 'string' ? item.department : undefined,
+    phone:
+      typeof item.phone === 'string' && item.phone.trim()
+        ? item.phone.trim()
+        : '—',
+    status: String(item.status || 'Active'),
+    crm: String(item.crmAccess || item.crm || 'All CRMs'),
   };
 }
 
@@ -198,40 +298,20 @@ function SalesContent() {
   });
 
   const [members, setMembers] = useState<MemberRecord[]>([]);
+  const [loadingTeam, setLoadingTeam] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
+  const [loadingSalesTabs, setLoadingSalesTabs] = useState(false);
+  const [salesError, setSalesError] = useState<string | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
   const [savingLead, setSavingLead] = useState(false);
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
 
-  const [partners, setPartners] = useState<PartnerRecord[]>(() =>
-    readStorage<PartnerRecord[]>(STORAGE_KEYS.partners, [])
-  );
-  const [proposals, setProposals] = useState<ProposalRecord[]>(() =>
-    readStorage<ProposalRecord[]>(STORAGE_KEYS.proposals, [])
-  );
-  const [campaigns, setCampaigns] = useState<CampaignRecord[]>(() =>
-    readStorage<CampaignRecord[]>(STORAGE_KEYS.campaigns, [])
-  );
-  const [followUps, setFollowUps] = useState<FollowUpRecord[]>(() =>
-    readStorage<FollowUpRecord[]>(STORAGE_KEYS.followUps, [])
-  );
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.partners, partners);
-  }, [partners]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.proposals, proposals);
-  }, [proposals]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.campaigns, campaigns);
-  }, [campaigns]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.followUps, followUps);
-  }, [followUps]);
+  const [partners, setPartners] = useState<PartnerRecord[]>([]);
+  const [proposals, setProposals] = useState<ProposalRecord[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
+  const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
 
   const [modalType, setModalType] = useState<
     null | 'lead' | 'partner' | 'proposal' | 'campaign' | 'followup'
@@ -268,80 +348,98 @@ function SalesContent() {
       setLeads(rawList.map(mapRawLead));
     } catch (err: unknown) {
       setLeadError(
-        err instanceof Error ? err.message : 'Unable to fetch leads from database.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch leads from database.'
       );
     } finally {
       setLoadingLeads(false);
     }
   }, []);
 
-  useEffect(() => {
-    let loggedUser: CurrentUserInfo = {
-      name: 'Abhay kumar singh',
-      email: 'abhaysingh90061@gmail.com',
-      role: 'Super Admin',
-      phone: '+91 90061 77968',
-    };
+  const fetchSalesCollectionsFromDb = useCallback(async () => {
+    setLoadingSalesTabs(true);
+    setSalesError(null);
+    try {
+      const res = await fetch('/api/sales', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load sales records.');
+      }
 
+      const rawPartners = Array.isArray(data.partners) ? data.partners : [];
+      const rawProposals = Array.isArray(data.proposals) ? data.proposals : [];
+      const rawCampaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
+      const rawFollowUps = Array.isArray(data.followUps) ? data.followUps : [];
+
+      setPartners(rawPartners.map(mapRawPartner));
+      setProposals(rawProposals.map(mapRawProposal));
+      setCampaigns(rawCampaigns.map(mapRawCampaign));
+      setFollowUps(rawFollowUps.map(mapRawFollowUp));
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch sales records from PostgreSQL.'
+      );
+    } finally {
+      setLoadingSalesTabs(false);
+    }
+  }, []);
+
+  const fetchTeamFromDb = useCallback(async (queryText = '') => {
+    setLoadingTeam(true);
+    setTeamError(null);
+    try {
+      const trimmed = queryText.trim();
+      const url = trimmed
+        ? `/api/team?q=${encodeURIComponent(trimmed)}`
+        : '/api/team';
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load team members.');
+      }
+
+      const rawUsers: Array<Record<string, unknown>> = Array.isArray(data.users)
+        ? data.users
+        : [];
+      setMembers(rawUsers.map(mapRawTeamMember));
+    } catch (err: unknown) {
+      setTeamError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch team members from PostgreSQL.'
+      );
+    } finally {
+      setLoadingTeam(false);
+    }
+  }, []);
+
+  useEffect(() => {
     try {
       const savedUser = localStorage.getItem('kyvo_current_user');
       if (savedUser) {
         const parsed = JSON.parse(savedUser);
         if (parsed?.name) {
-          loggedUser = {
+          setCurrentUser({
             name: parsed.name,
-            email: parsed.email || 'member@kyvocrm.com',
+            email: parsed.email || 'member@digitalbros.com',
             role: parsed.role || 'Team Member',
             phone: parsed.phone || '+91 90061 77968',
-          };
+          });
         }
       }
     } catch {}
 
-    setCurrentUser(loggedUser);
     fetchLeadsFromDb();
+    fetchSalesCollectionsFromDb();
+  }, [fetchLeadsFromDb, fetchSalesCollectionsFromDb]);
 
-    try {
-      const savedMembers = localStorage.getItem('kyvo_team_members');
-      const existing: MemberRecord[] = savedMembers ? JSON.parse(savedMembers) : [];
-
-      const exists = existing.some(
-        (m) =>
-          m.email.toLowerCase() === loggedUser.email.toLowerCase() ||
-          m.name.toLowerCase() === loggedUser.name.toLowerCase()
-      );
-
-      const updated = exists
-        ? existing
-        : [
-            {
-              id: `mem-${Date.now()}`,
-              name: loggedUser.name,
-              email: loggedUser.email,
-              role: loggedUser.role,
-              phone: loggedUser.phone || '+91 90061 77968',
-              status: 'Active',
-              crm: 'All CRMs',
-            },
-            ...existing,
-          ];
-
-      setMembers(updated);
-      localStorage.setItem('kyvo_team_members', JSON.stringify(updated));
-    } catch {
-      setMembers([
-        {
-          id: 'default-member',
-          name: loggedUser.name,
-          email: loggedUser.email,
-          role: loggedUser.role,
-          phone: loggedUser.phone || '+91 90061 77968',
-          status: 'Active',
-          crm: 'All CRMs',
-        },
-      ]);
-    }
-  }, [activeTab, fetchLeadsFromDb]);
+  useEffect(() => {
+    if (activeTab !== 'team') return;
+    fetchTeamFromDb(search);
+  }, [activeTab, search, fetchTeamFromDb]);
 
   const syncedProposals: ProposalRecord[] = React.useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
@@ -360,6 +458,7 @@ function SalesContent() {
           leadId: lead.id,
           leadName: lead.name,
           mail: lead.email || '—',
+          value: lead.value || existingMatch?.value || 0,
           stage: lead.stage,
           status: existingMatch?.status || 'Pending',
           uploadedOn:
@@ -377,7 +476,8 @@ function SalesContent() {
         }
       }
       const alreadyInPipeline = fromPipelineLeads.some(
-        (pl) => pl.leadName.trim().toLowerCase() === p.leadName.trim().toLowerCase()
+        (pl) =>
+          pl.leadName.trim().toLowerCase() === p.leadName.trim().toLowerCase()
       );
       return !alreadyInPipeline;
     });
@@ -394,7 +494,25 @@ function SalesContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'AK';
+      .slice(0, 2) || 'DB';
+
+  const renderBrandHeader = (title: string, subtitle?: string) => (
+    <div className="flex items-center gap-3">
+      <img
+        src="/digital-bros-logo.png"
+        alt="Digital Bros"
+        className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+      />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          Digital Bros · {title}
+        </h1>
+        {subtitle && (
+          <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
 
   const goToTab = (tab: string) => {
     setSearch('');
@@ -438,72 +556,192 @@ function SalesContent() {
   const openEditProposalModal = (item: ProposalRecord) => {
     setModalError(null);
     setEditingLeadId(null);
-    setEditingProposalId(item.leadId ? `prop-${item.leadId}` : item.id);
+    setEditingProposalId(item.id.startsWith('lead-prop-') ? null : item.id);
     setF1(item.leadName);
     setF2(item.mail === '—' ? '' : item.mail);
     setF3(item.stage || 'Proposal');
     setF4(
-      item.proposalFile === 'Not uploaded yet' ? 'proposal_v1.pdf' : item.proposalFile
+      item.proposalFile === 'Not uploaded yet'
+        ? 'proposal_v1.pdf'
+        : item.proposalFile
     );
     setProposalStatusInput((item.status as ProposalStatus) || 'Sent');
     setModalType('proposal');
   };
 
-  const handleProposalStatusInlineChange = (
+  const handleProposalStatusInlineChange = async (
     item: ProposalRecord,
     nextStatus: ProposalStatus
   ) => {
     const today = new Date().toISOString().split('T')[0];
-    setProposals((prev) => {
-      const idx = prev.findIndex(
+    setSalesError(null);
+    try {
+      const existingInDb = proposals.find(
         (p) =>
           p.id === item.id ||
           (item.leadId && p.leadId === item.leadId) ||
           p.leadName.trim().toLowerCase() === item.leadName.trim().toLowerCase()
       );
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = {
-          ...copy[idx],
-          leadId: item.leadId || copy[idx].leadId,
-          leadName: item.leadName,
-          mail: item.mail,
-          stage: item.stage,
-          status: nextStatus,
-          uploadedOn: copy[idx].uploadedOn || item.uploadedOn || today,
-          proposalFile:
-            copy[idx].proposalFile || item.proposalFile || 'proposal_v1.pdf',
-        };
-        return copy;
+
+      if (existingInDb && !existingInDb.id.startsWith('lead-prop-')) {
+        const res = await fetch('/api/sales', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'proposal',
+            id: existingInDb.id,
+            payload: { status: nextStatus },
+          }),
+        });
+        if (!res.ok) throw new Error('Failed to update proposal status.');
+      } else {
+        const res = await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'proposal',
+            payload: {
+              leadId: item.leadId || null,
+              leadName: item.leadName,
+              mail: item.mail,
+              value: item.value || 0,
+              stage: item.stage,
+              status: nextStatus,
+              uploadedOn: item.uploadedOn || today,
+              proposalFile:
+                item.proposalFile === 'Not uploaded yet'
+                  ? 'proposal_v1.pdf'
+                  : item.proposalFile,
+            },
+          }),
+        });
+        if (!res.ok) throw new Error('Failed to save proposal status.');
       }
-      return [
-        {
-          id: item.id,
-          leadId: item.leadId,
-          leadName: item.leadName,
-          mail: item.mail,
-          stage: item.stage,
-          status: nextStatus,
-          uploadedOn: item.uploadedOn || today,
-          proposalFile:
-            item.proposalFile === 'Not uploaded yet'
-              ? 'proposal_v1.pdf'
-              : item.proposalFile,
-        },
-        ...prev,
-      ];
-    });
+
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to update proposal status.'
+      );
+    }
   };
 
-  const handleDeleteProposal = (item: ProposalRecord) => {
-    setProposals((prev) =>
-      prev.filter(
+  const handleDeleteProposal = async (item: ProposalRecord) => {
+    setSalesError(null);
+    try {
+      const existingInDb = proposals.find(
         (p) =>
-          p.id !== item.id &&
-          !(item.leadId && p.leadId === item.leadId) &&
-          p.leadName.trim().toLowerCase() !== item.leadName.trim().toLowerCase()
-      )
-    );
+          p.id === item.id ||
+          (item.leadId && p.leadId === item.leadId) ||
+          p.leadName.trim().toLowerCase() === item.leadName.trim().toLowerCase()
+      );
+      if (existingInDb && !existingInDb.id.startsWith('lead-prop-')) {
+        const res = await fetch(
+          `/api/sales?entity=proposal&id=${encodeURIComponent(existingInDb.id)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error('Failed to delete proposal.');
+      }
+
+      const linkedLead = leads.find(
+        (l) =>
+          (item.leadId && l.id === item.leadId) ||
+          (l.stage === 'Proposal' &&
+            l.name.trim().toLowerCase() === item.leadName.trim().toLowerCase())
+      );
+
+      if (linkedLead && linkedLead.stage === 'Proposal') {
+        const leadRes = await fetch(`/api/leads/${linkedLead.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stage: 'Qualified' }),
+        });
+        if (leadRes.ok) {
+          setLeads((prev) =>
+            prev.map((l) =>
+              l.id === linkedLead.id ? { ...l, stage: 'Qualified' } : l
+            )
+          );
+        }
+      }
+
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to delete proposal.'
+      );
+    }
+  };
+
+  const handleDeletePartner = async (id: string) => {
+    setSalesError(null);
+    try {
+      const res = await fetch(
+        `/api/sales?entity=partner&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) throw new Error('Failed to delete partner.');
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to delete partner.'
+      );
+    }
+  };
+
+  const handleDeleteCampaign = async (id: string) => {
+    setSalesError(null);
+    try {
+      const res = await fetch(
+        `/api/sales?entity=campaign&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) throw new Error('Failed to delete campaign.');
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to delete campaign.'
+      );
+    }
+  };
+
+  const handleToggleFollowUpStatus = async (item: FollowUpRecord) => {
+    const nextStatus =
+      item.status.toLowerCase() === 'completed' ? 'Pending' : 'Completed';
+    setSalesError(null);
+    try {
+      const res = await fetch('/api/sales', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entity: 'followup',
+          id: item.id,
+          payload: { status: nextStatus },
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to update follow-up status.');
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to update follow-up.'
+      );
+    }
+  };
+
+  const handleDeleteFollowUp = async (id: string) => {
+    setSalesError(null);
+    try {
+      const res = await fetch(
+        `/api/sales?entity=followup&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) throw new Error('Failed to delete follow-up.');
+      await fetchSalesCollectionsFromDb();
+    } catch (err: unknown) {
+      setSalesError(
+        err instanceof Error ? err.message : 'Unable to delete follow-up.'
+      );
+    }
   };
 
   const handleStageChange = async (leadId: string, nextStage: LeadStage) => {
@@ -589,7 +827,9 @@ function SalesContent() {
         if (!res.ok) {
           throw new Error(
             data.error ||
-              (editingLeadId ? 'Failed to update lead.' : 'Failed to save lead.')
+              (editingLeadId
+                ? 'Failed to update lead.'
+                : 'Failed to save lead.')
           );
         }
 
@@ -622,18 +862,37 @@ function SalesContent() {
     }
 
     if (modalType === 'partner') {
-      setPartners((prev) => [
-        {
-          id: Date.now().toString(),
-          name: f1.trim(),
-          type: f2 === 'Individual' ? 'Individual' : 'Company',
-          email: f3.trim() || 'partner@example.com',
-          phone: f4.trim() || '+91 98111 22233',
-          status: 'Active',
-        },
-        ...prev,
-      ]);
-      setModalType(null);
+      setSavingLead(true);
+      try {
+        const res = await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'partner',
+            payload: {
+              name: f1.trim(),
+              company: f2 === 'Individual' ? 'Individual Partner' : f1.trim(),
+              type: f2 === 'Individual' ? 'Individual' : 'Company',
+              email: f3.trim() || 'partner@digitalbros.com',
+              phone: f4.trim() || '+91 98111 22233',
+              commissionPct: 10,
+              status: 'Active',
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to save partner.');
+        }
+        await fetchSalesCollectionsFromDb();
+        setModalType(null);
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error ? err.message : 'Unable to save partner.'
+        );
+      } finally {
+        setSavingLead(false);
+      }
       return;
     }
 
@@ -700,32 +959,40 @@ function SalesContent() {
           }
         }
 
-        const record: ProposalRecord = {
-          id: editingProposalId || `prop-${Date.now()}`,
+        const proposalPayload = {
           leadId: matchedLead.id,
           leadName: cleanName,
+          clientName: cleanName,
           mail: cleanEmail || matchedLead.email || '—',
+          value: matchedLead.value || 0,
           stage: matchedLead.stage,
           status: proposalStatusInput || 'Sent',
           uploadedOn: today,
           proposalFile: f4.trim() || 'proposal_v1.pdf',
         };
 
-        setProposals((prev) => {
-          const existsIdx = prev.findIndex(
-            (p) =>
-              p.id === record.id ||
-              (record.leadId && p.leadId === record.leadId) ||
-              p.leadName.trim().toLowerCase() === record.leadName.trim().toLowerCase()
-          );
-          if (existsIdx >= 0) {
-            const copy = [...prev];
-            copy[existsIdx] = { ...copy[existsIdx], ...record };
-            return copy;
-          }
-          return [record, ...prev];
+        const salesRes = await fetch('/api/sales', {
+          method: editingProposalId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            editingProposalId
+              ? {
+                  entity: 'proposal',
+                  id: editingProposalId,
+                  payload: proposalPayload,
+                }
+              : {
+                  entity: 'proposal',
+                  payload: proposalPayload,
+                }
+          ),
         });
+        const salesData = await salesRes.json();
+        if (!salesRes.ok) {
+          throw new Error(salesData.error || 'Failed to save proposal.');
+        }
 
+        await fetchSalesCollectionsFromDb();
         setEditingProposalId(null);
         setModalType(null);
       } catch (err: unknown) {
@@ -741,33 +1008,77 @@ function SalesContent() {
     }
 
     if (modalType === 'campaign') {
-      setCampaigns((prev) => [
-        {
-          id: Date.now().toString(),
-          title: f1.trim(),
-          date: f2.trim() || today,
-          totalSent: Number(f3) || 120,
-          opened: 45,
-          replied: 12,
-          status: 'Active',
-        },
-        ...prev,
-      ]);
-    } else if (modalType === 'followup') {
-      setFollowUps((prev) => [
-        {
-          id: Date.now().toString(),
-          title: f1.trim(),
-          leadName: f2.trim() || 'General Lead',
-          dueDate: f3.trim() || today,
-          bucket: 'today',
-          status: 'Pending',
-        },
-        ...prev,
-      ]);
+      setSavingLead(true);
+      try {
+        const sentCount = Number(f3) || 120;
+        const res = await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'campaign',
+            payload: {
+              title: f1.trim(),
+              name: f1.trim(),
+              channel: 'WhatsApp',
+              budget: sentCount * 10,
+              leadsGenerated: 12,
+              date: f2.trim() || today,
+              totalSent: sentCount,
+              opened: Math.max(1, Math.round(sentCount * 0.35)),
+              replied: Math.max(1, Math.round(sentCount * 0.1)),
+              status: 'Active',
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to create campaign.');
+        }
+        await fetchSalesCollectionsFromDb();
+        setModalType(null);
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error ? err.message : 'Unable to save campaign.'
+        );
+      } finally {
+        setSavingLead(false);
+      }
+      return;
     }
 
-    setModalType(null);
+    if (modalType === 'followup') {
+      setSavingLead(true);
+      try {
+        const res = await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'followup',
+            payload: {
+              title: f1.trim(),
+              notes: f1.trim(),
+              leadName: f2.trim() || 'General Lead',
+              channel: f4.trim() || 'Call',
+              dueDate: f3.trim() || today,
+              scheduledAt: f3.trim() || today,
+              status: 'Pending',
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to create follow-up.');
+        }
+        await fetchSalesCollectionsFromDb();
+        setModalType(null);
+      } catch (err: unknown) {
+        setModalError(
+          err instanceof Error ? err.message : 'Unable to save follow-up.'
+        );
+      } finally {
+        setSavingLead(false);
+      }
+    }
   };
 
   const renderSharedModal = () => {
@@ -776,21 +1087,28 @@ function SalesContent() {
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
         <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-          <h2 className="text-lg font-bold text-slate-900 mb-4">
-            {modalType === 'lead'
-              ? editingLeadId
-                ? 'Edit Lead Details'
-                : 'Add New Lead'
-              : modalType === 'partner'
-                ? 'Add Partner'
-                : modalType === 'proposal'
-                  ? editingProposalId
-                    ? 'Update Proposal'
-                    : 'Add Proposal'
-                  : modalType === 'campaign'
-                    ? 'New Campaign'
-                    : 'Create Follow Up'}
-          </h2>
+          <div className="flex items-center gap-2.5 mb-4">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+            />
+            <h2 className="text-lg font-bold text-slate-900">
+              {modalType === 'lead'
+                ? editingLeadId
+                  ? 'Digital Bros · Edit Lead Details'
+                  : 'Digital Bros · Add New Lead'
+                : modalType === 'partner'
+                  ? 'Digital Bros · Add Partner'
+                  : modalType === 'proposal'
+                    ? editingProposalId
+                      ? 'Digital Bros · Update Proposal'
+                      : 'Digital Bros · Add Proposal'
+                    : modalType === 'campaign'
+                      ? 'Digital Bros · New Campaign'
+                      : 'Digital Bros · Create Follow Up'}
+            </h2>
+          </div>
           <form onSubmit={handleModalSubmit} className="space-y-4">
             {modalError && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs px-3 py-2 rounded-xl">
@@ -947,7 +1265,7 @@ function SalesContent() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Phone / File
+                      Phone / File / Channel
                     </label>
                     <input
                       type="text"
@@ -1017,21 +1335,33 @@ function SalesContent() {
     ).length;
     const wonLeads = leads.filter((l) => l.stage === 'Won');
     const wonLeadsCount = wonLeads.length;
-    const wonRevenue = wonLeads.reduce((sum, l) => sum + (Number(l.value) || 0), 0);
+    const wonRevenue = wonLeads.reduce(
+      (sum, l) => sum + (Number(l.value) || 0),
+      0
+    );
     const droppedLeadsCount = leads.filter((l) => l.stage === 'Lost').length;
-    const individualCount = partners.filter((p) => p.type === 'Individual').length;
+    const individualCount = partners.filter(
+      (p) => p.type === 'Individual'
+    ).length;
     const companyCount = partners.filter((p) => p.type === 'Company').length;
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Good evening, {firstName}
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Live Sales Pipeline &amp; Lead Overview
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+            />
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Good evening, {firstName}
+              </h1>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Digital Bros Live Sales Pipeline &amp; Lead Overview
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -1043,7 +1373,10 @@ function SalesContent() {
             </button>
             <button
               type="button"
-              onClick={fetchLeadsFromDb}
+              onClick={() => {
+                fetchLeadsFromDb();
+                fetchSalesCollectionsFromDb();
+              }}
               className="bg-white border border-slate-200 text-slate-800 text-sm font-medium px-4 py-2 rounded-xl shadow-2xs cursor-pointer"
             >
               ↻ Refresh
@@ -1058,7 +1391,6 @@ function SalesContent() {
           </div>
         </div>
 
-        {/* 5 Top Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div
             onClick={() => goToTab('pipeline')}
@@ -1166,7 +1498,6 @@ function SalesContent() {
           </div>
         </div>
 
-        {/* Stage Breakdown & Recent Leads */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
             <div className="flex items-center gap-3">
@@ -1178,7 +1509,7 @@ function SalesContent() {
                   Pipeline Stage Summary
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Live lead distribution across stages
+                  Digital Bros live lead distribution across stages
                 </p>
               </div>
             </div>
@@ -1193,7 +1524,9 @@ function SalesContent() {
                 return (
                   <div key={st.title}>
                     <div className="flex justify-between mb-1">
-                      <span className="text-slate-700 font-medium">{st.title}</span>
+                      <span className="text-slate-700 font-medium">
+                        {st.title}
+                      </span>
                       <span className="font-bold text-slate-900">{count}</span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -1240,7 +1573,8 @@ function SalesContent() {
             {leads.length === 0 ? (
               <div className="flex-1 border border-dashed border-slate-200 rounded-xl flex items-center justify-center p-8 text-center">
                 <p className="text-xs text-slate-400">
-                  No leads yet. Click &ldquo;+ New Lead&rdquo; to generate your first lead.
+                  No leads yet. Click &ldquo;+ New Lead&rdquo; to generate your
+                  first lead.
                 </p>
               </div>
             ) : (
@@ -1292,7 +1626,7 @@ function SalesContent() {
     );
   }
 
-  // ALL LEADS VIEW (Shows every single lead across all stages)
+  // ALL LEADS VIEW
   if (activeTab === 'all-leads') {
     const filteredAllLeads = leads
       .filter((l) => {
@@ -1316,14 +1650,10 @@ function SalesContent() {
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              All Leads ({leads.length})
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Complete directory of all leads across every stage
-            </p>
-          </div>
+          {renderBrandHeader(
+            `All Leads (${leads.length})`,
+            'Digital Bros complete directory of leads across every stage'
+          )}
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -1355,7 +1685,6 @@ function SalesContent() {
           </div>
         )}
 
-        {/* Stage Filter Pills */}
         <div className="flex flex-wrap items-center gap-2 mb-4">
           {ALL_STAGE_FILTERS.map((st) => {
             const count =
@@ -1414,13 +1743,19 @@ function SalesContent() {
             <tbody>
               {loadingLeads ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                  <td
+                    colSpan={6}
+                    className="py-12 text-center text-xs text-slate-400"
+                  >
                     Loading all leads...
                   </td>
                 </tr>
               ) : filteredAllLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                  <td
+                    colSpan={6}
+                    className="py-12 text-center text-xs text-slate-400"
+                  >
                     No leads match your current filter or search.
                   </td>
                 </tr>
@@ -1495,7 +1830,7 @@ function SalesContent() {
     );
   }
 
-  // 2. PIPELINE VIEW (Database-Backed with Edit/Update)
+  // 2. PIPELINE VIEW
   if (activeTab === 'pipeline') {
     const filteredLeads = leads.filter(
       (l) =>
@@ -1508,12 +1843,10 @@ function SalesContent() {
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Pipeline</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Track, edit, and manage leads through your sales stages ({leads.length} total leads)
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Pipeline',
+            `Track, edit, and manage Digital Bros leads through sales stages (${leads.length} total leads)`
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1556,7 +1889,9 @@ function SalesContent() {
                 type="button"
                 onClick={() => setViewMode('list')}
                 className={`px-2.5 py-1 rounded-lg text-xs cursor-pointer ${
-                  viewMode === 'list' ? 'bg-slate-100 font-bold' : 'text-slate-500'
+                  viewMode === 'list'
+                    ? 'bg-slate-100 font-bold'
+                    : 'text-slate-500'
                 }`}
               >
                 ☰
@@ -1604,7 +1939,10 @@ function SalesContent() {
               <tbody>
                 {filteredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                    <td
+                      colSpan={6}
+                      className="py-12 text-center text-xs text-slate-400"
+                    >
                       No leads found. Click &ldquo;+ New Lead&rdquo; to add one.
                     </td>
                   </tr>
@@ -1615,9 +1953,13 @@ function SalesContent() {
                       className="border-b last:border-b-0 text-sm text-slate-700"
                     >
                       <td className="py-3.5 px-5">
-                        <p className="font-semibold text-slate-900">{item.name}</p>
+                        <p className="font-semibold text-slate-900">
+                          {item.name}
+                        </p>
                         {item.company && (
-                          <p className="text-xs text-slate-400">{item.company}</p>
+                          <p className="text-xs text-slate-400">
+                            {item.company}
+                          </p>
                         )}
                       </td>
                       <td className="py-3.5 px-5 text-xs">
@@ -1635,7 +1977,10 @@ function SalesContent() {
                           disabled={updatingLeadId === item.id}
                           value={item.stage}
                           onChange={(e) =>
-                            handleStageChange(item.id, normalizeLeadStage(e.target.value))
+                            handleStageChange(
+                              item.id,
+                              normalizeLeadStage(e.target.value)
+                            )
                           }
                           className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
                         >
@@ -1673,7 +2018,9 @@ function SalesContent() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {PIPELINE_STAGES.map((st) => {
-              const stageItems = filteredLeads.filter((l) => l.stage === st.title);
+              const stageItems = filteredLeads.filter(
+                (l) => l.stage === st.title
+              );
               return (
                 <div
                   key={st.title}
@@ -1783,7 +2130,7 @@ function SalesContent() {
     );
   }
 
-  // 3. WON LEADS VIEW (Database-Backed with Edit)
+  // 3. WON LEADS VIEW
   if (activeTab === 'won-leads') {
     const wonList = leads
       .filter(
@@ -1802,12 +2149,10 @@ function SalesContent() {
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Won Leads</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Leads that have already been won
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Won Leads',
+            'Digital Bros leads that have already been won'
+          )}
           <button
             type="button"
             onClick={fetchLeadsFromDb}
@@ -1900,29 +2245,44 @@ function SalesContent() {
     );
   }
 
-  // 4. PARTNERS VIEW
+  // 4. PARTNERS VIEW (PostgreSQL via /api/sales)
   if (activeTab === 'partners') {
-    const filtered = partners.filter((p) =>
-      p.name.toLowerCase().includes(search.toLowerCase())
+    const filtered = partners.filter(
+      (p) =>
+        p.name.toLowerCase().includes(search.toLowerCase()) ||
+        p.email.toLowerCase().includes(search.toLowerCase())
     );
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Partners</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Manage channel partners, agencies, and referral affiliates
-            </p>
+          {renderBrandHeader(
+            'Partners',
+            'Manage Digital Bros channel partners, agencies, and referral affiliates in PostgreSQL'
+          )}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={fetchSalesCollectionsFromDb}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('partner', ['', 'Company', '', ''])}
+              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              + Add Partner
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => openModal('partner', ['', 'Company', '', ''])}
-            className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-          >
-            + Add Partner
-          </button>
         </div>
+
+        {salesError && (
+          <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {salesError}
+          </div>
+        )}
 
         <div className="mb-6">
           <input
@@ -1934,27 +2294,41 @@ function SalesContent() {
           />
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-12 min-h-[320px] flex items-center justify-center shadow-2xs">
-          {filtered.length === 0 ? (
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-10 min-h-[320px] flex items-center justify-center shadow-2xs">
+          {loadingSalesTabs ? (
+            <p className="text-xs text-slate-400">
+              Loading partners from PostgreSQL...
+            </p>
+          ) : filtered.length === 0 ? (
             <p className="text-sm text-slate-400">
-              No partners added yet. Click &ldquo;+ Add Partner&rdquo; to create one.
+              No partners added yet. Click &ldquo;+ Add Partner&rdquo; to create
+              one.
             </p>
           ) : (
             <div className="w-full space-y-3">
               {filtered.map((p) => (
                 <div
                   key={p.id}
-                  className="border border-slate-100 rounded-xl p-4 flex items-center justify-between text-sm"
+                  className="border border-slate-100 rounded-xl p-4 flex items-center justify-between gap-3 text-sm"
                 >
                   <div>
                     <p className="font-semibold text-slate-900">{p.name}</p>
                     <p className="text-xs text-slate-500">
-                      {p.type} • {p.email}
+                      {p.type} • {p.email} • {p.phone}
                     </p>
                   </div>
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    {p.status}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
+                      {p.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePartner(p.id)}
+                      className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1966,7 +2340,7 @@ function SalesContent() {
     );
   }
 
-  // 5. PROPOSAL VIEW
+  // 5. PROPOSAL VIEW (PostgreSQL via /api/sales + /api/leads sync)
   if (activeTab === 'proposal') {
     const filteredProposals = syncedProposals.filter(
       (item) =>
@@ -1978,29 +2352,38 @@ function SalesContent() {
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Proposal</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Automatically synced with leads at Proposal stage &amp; uploaded proposals
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Proposal',
+            'Digital Bros proposals synced with pipeline leads and stored in PostgreSQL'
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={fetchLeadsFromDb}
+              onClick={() => {
+                fetchLeadsFromDb();
+                fetchSalesCollectionsFromDb();
+              }}
               className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer"
             >
               ↻ Sync Pipeline
             </button>
             <button
               type="button"
-              onClick={() => openModal('proposal', ['', '', 'Proposal', 'proposal_v1.pdf'])}
+              onClick={() =>
+                openModal('proposal', ['', '', 'Proposal', 'proposal_v1.pdf'])
+              }
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + Add Proposal
             </button>
           </div>
         </div>
+
+        {salesError && (
+          <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {salesError}
+          </div>
+        )}
 
         <div className="mb-6">
           <input
@@ -2026,12 +2409,22 @@ function SalesContent() {
               </tr>
             </thead>
             <tbody>
-              {filteredProposals.length === 0 ? (
+              {loadingSalesTabs ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="py-12 text-center text-xs text-slate-400"
+                  >
+                    Loading proposals from PostgreSQL...
+                  </td>
+                </tr>
+              ) : filteredProposals.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-16 text-center">
                     <div className="text-5xl mb-3">🗂️</div>
                     <p className="text-sm text-slate-400">
-                      No proposals yet. Move a lead to Proposal stage in Pipeline or click Add Proposal.
+                      No proposals yet. Move a lead to Proposal stage in Pipeline
+                      or click Add Proposal.
                     </p>
                   </td>
                 </tr>
@@ -2099,7 +2492,7 @@ function SalesContent() {
     );
   }
 
-  // 6. CAMPAIGNS VIEW
+  // 6. CAMPAIGNS VIEW (PostgreSQL via /api/sales)
   if (activeTab === 'campaigns') {
     const filtered = campaigns.filter((c) =>
       c.title.toLowerCase().includes(search.toLowerCase())
@@ -2108,22 +2501,33 @@ function SalesContent() {
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Campaigns</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Create, manage, and monitor all your campaigns in one place
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Campaigns',
+            'Create, manage, and monitor all Digital Bros campaigns in PostgreSQL'
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => openModal('campaign', ['', '2026-12-06', '100', ''])}
+              onClick={fetchSalesCollectionsFromDb}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('campaign', ['', '2026-12-10', '100', ''])}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
               + New Campaign
             </button>
           </div>
         </div>
+
+        {salesError && (
+          <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {salesError}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3 mb-6">
           <input
@@ -2136,7 +2540,7 @@ function SalesContent() {
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
-          <table className="w-full text-left border-collapse min-w-[640px]">
+          <table className="w-full text-left border-collapse min-w-[680px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">CAMPAIGN TITLE</th>
@@ -2145,12 +2549,22 @@ function SalesContent() {
                 <th className="py-3.5 px-5">OPENED</th>
                 <th className="py-3.5 px-5">REPLIED</th>
                 <th className="py-3.5 px-5">STATUS</th>
+                <th className="py-3.5 px-5 text-right">ACTION</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {loadingSalesTabs ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center">
+                  <td
+                    colSpan={7}
+                    className="py-12 text-center text-xs text-slate-400"
+                  >
+                    Loading campaigns from PostgreSQL...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-16 text-center">
                     <div className="text-5xl mb-3">🗂️</div>
                     <p className="text-sm text-slate-400">
                       No campaigns match the current filters.
@@ -2175,6 +2589,15 @@ function SalesContent() {
                         {item.status}
                       </span>
                     </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCampaign(item.id)}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -2187,29 +2610,46 @@ function SalesContent() {
     );
   }
 
-  // 7. FOLLOW-UPS VIEW
+  // 7. FOLLOW-UPS VIEW (PostgreSQL via /api/sales)
   if (activeTab === 'follow-ups') {
-    const filtered = followUps.filter((f) =>
-      f.title.toLowerCase().includes(search.toLowerCase())
+    const filtered = followUps.filter(
+      (f) =>
+        f.title.toLowerCase().includes(search.toLowerCase()) ||
+        f.leadName.toLowerCase().includes(search.toLowerCase())
     );
 
     return (
       <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Follow - Ups</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Stay on top of all your follow-ups and never miss a touchpoint
-            </p>
+          {renderBrandHeader(
+            'Follow - Ups',
+            'Stay on top of Digital Bros follow-ups in PostgreSQL and never miss a touchpoint'
+          )}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={fetchSalesCollectionsFromDb}
+              className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                openModal('followup', ['', '', '2026-12-10', 'Call'])
+              }
+              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              + Create Follow Up
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => openModal('followup', ['', '', '2026-12-06', ''])}
-            className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
-          >
-            + Create Follow Up
-          </button>
         </div>
+
+        {salesError && (
+          <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+            {salesError}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs">
@@ -2259,7 +2699,7 @@ function SalesContent() {
 
         <div>
           <h2 className="text-lg font-bold text-slate-900 mb-4">
-            Today&apos;s Follow-ups
+            Scheduled Follow-ups
           </h2>
           <div className="flex flex-wrap items-center gap-3 mb-6">
             <input
@@ -2271,7 +2711,11 @@ function SalesContent() {
             />
           </div>
 
-          {filtered.length === 0 ? (
+          {loadingSalesTabs ? (
+            <div className="py-12 text-center text-xs text-slate-400">
+              Loading follow-ups from PostgreSQL...
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-400">
               No follow-ups match the current filters.
             </div>
@@ -2280,13 +2724,35 @@ function SalesContent() {
               {filtered.map((item) => (
                 <div
                   key={item.id}
-                  className="border border-slate-100 rounded-xl p-3.5 flex items-center justify-between text-sm"
+                  className="border border-slate-100 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-sm"
                 >
                   <div>
                     <p className="font-semibold text-slate-900">{item.title}</p>
-                    <p className="text-xs text-slate-500">{item.leadName}</p>
+                    <p className="text-xs text-slate-500">
+                      {item.leadName} • {item.channel || 'Call'} • {item.status}
+                    </p>
                   </div>
-                  <span className="text-xs text-slate-500">{item.dueDate}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-500">
+                      {item.dueDate}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFollowUpStatus(item)}
+                      className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      {item.status.toLowerCase() === 'completed'
+                        ? 'Reopen'
+                        : 'Complete'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFollowUp(item.id)}
+                      className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -2298,19 +2764,28 @@ function SalesContent() {
     );
   }
 
-  // 8. TEAM MANAGEMENT VIEW
-  const filteredTeam = members.filter(
-    (m) =>
-      m.name.toLowerCase().includes(search.toLowerCase()) ||
-      m.email.toLowerCase().includes(search.toLowerCase()) ||
-      m.role.toLowerCase().includes(search.toLowerCase())
-  );
-
+  // 8. TEAM MANAGEMENT VIEW (PostgreSQL via /api/team)
   return (
     <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Team Management</h1>
+        {renderBrandHeader(
+          'Team Management',
+          'Digital Bros sales team members and CRM access from PostgreSQL'
+        )}
+        <button
+          type="button"
+          onClick={() => fetchTeamFromDb(search)}
+          className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
+        >
+          ↻ Refresh
+        </button>
       </div>
+
+      {teamError && (
+        <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl">
+          {teamError}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <input
@@ -2334,36 +2809,56 @@ function SalesContent() {
             </tr>
           </thead>
           <tbody>
-            {filteredTeam.map((m) => (
-              <tr
-                key={m.id}
-                className="border-b last:border-b-0 text-sm text-slate-700"
-              >
-                <td className="py-4 px-5">
-                  <div className="flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-full bg-orange-100 text-orange-800 font-bold text-xs flex items-center justify-center shrink-0">
-                      {getInitials(m.name)}
-                    </span>
-                    <div>
-                      <p className="font-semibold text-slate-900">{m.name}</p>
-                      <p className="text-xs text-slate-400">{m.email}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="py-4 px-5">
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-purple-950 text-white">
-                    {m.crm}
-                  </span>
-                </td>
-                <td className="py-4 px-5">{m.role}</td>
-                <td className="py-4 px-5">{m.phone}</td>
-                <td className="py-4 px-5">
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                    {m.status}
-                  </span>
+            {loadingTeam ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="py-12 text-center text-xs text-slate-400"
+                >
+                  Loading team members from PostgreSQL...
                 </td>
               </tr>
-            ))}
+            ) : members.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="py-12 text-center text-xs text-slate-400"
+                >
+                  No team members match your search.
+                </td>
+              </tr>
+            ) : (
+              members.map((m) => (
+                <tr
+                  key={m.id}
+                  className="border-b last:border-b-0 text-sm text-slate-700"
+                >
+                  <td className="py-4 px-5">
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-full bg-orange-100 text-orange-800 font-bold text-xs flex items-center justify-center shrink-0">
+                        {getInitials(m.name)}
+                      </span>
+                      <div>
+                        <p className="font-semibold text-slate-900">{m.name}</p>
+                        <p className="text-xs text-slate-400">{m.email}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-4 px-5">
+                    <span className="px-3 py-1 rounded-full text-xs font-semibold bg-purple-950 text-white">
+                      {m.crm}
+                    </span>
+                  </td>
+                  <td className="py-4 px-5">{m.role}</td>
+                  <td className="py-4 px-5">{m.phone}</td>
+                  <td className="py-4 px-5">
+                    <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
+                      {m.status}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -2378,7 +2873,7 @@ export default function SalesPage() {
     <Suspense
       fallback={
         <div className="flex-1 bg-[#f7f5f2] min-h-screen p-8 text-sm text-slate-400">
-          Loading Sales workspace...
+          Loading Digital Bros Sales workspace...
         </div>
       }
     >

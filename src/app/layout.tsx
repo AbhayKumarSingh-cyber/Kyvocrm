@@ -3,8 +3,13 @@ import './globals.css';
 import AppShell from '@/components/AppShell';
 
 export const metadata: Metadata = {
-  title: 'KYVO CRM',
-  description: 'Professional CRM Platform',
+  title: 'Digital Bros',
+  description: 'Digital Bros CRM Platform',
+  icons: {
+    icon: '/digital-bros-logo.png',
+    shortcut: '/digital-bros-logo.png',
+    apple: '/digital-bros-logo.png',
+  },
 };
 
 export default function RootLayout({

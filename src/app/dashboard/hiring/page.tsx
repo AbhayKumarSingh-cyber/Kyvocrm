@@ -96,7 +96,7 @@ function HiringContent() {
         if (parsed?.name) {
           loggedUser = {
             name: parsed.name,
-            email: parsed.email || 'member@kyvocrm.com',
+            email: parsed.email || 'member@digitalbros.com',
             role: parsed.role || 'Team Member',
             phone: parsed.phone || '+91 90061 77968',
           };
@@ -191,7 +191,25 @@ function HiringContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'AK';
+      .slice(0, 2) || 'DB';
+
+  const renderBrandHeader = (title: string, subtitle?: string) => (
+    <div className="flex items-center gap-3">
+      <img
+        src="/digital-bros-logo.png"
+        alt="Digital Bros"
+        className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+      />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          Digital Bros · {title}
+        </h1>
+        {subtitle && (
+          <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
 
   // 1. HIRING DASHBOARD VIEW
   if (activeTab === 'dashboard') {
@@ -199,11 +217,20 @@ function HiringContent() {
       <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8">
         {/* Greeting Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Good evening, {firstName}
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">Tuesday 24 November</p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+            />
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Good evening, {firstName}
+              </h1>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Digital Bros Hiring · Workspace Overview
+              </p>
+            </div>
           </div>
 
           <button
@@ -371,14 +398,10 @@ function HiringContent() {
     return (
       <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Recruitment Pipeline
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Track and manage candidates through your hiring stages
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Recruitment Pipeline',
+            'Track and manage candidates through Digital Bros hiring stages'
+          )}
 
           <div className="flex items-center gap-2.5">
             <button
@@ -484,12 +507,10 @@ function HiringContent() {
     return (
       <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">All Candidates</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and filter all candidates by role, stage, source, and AI score
-            </p>
-          </div>
+          {renderBrandHeader(
+            'All Candidates',
+            'View and filter all Digital Bros candidates by role, stage, source, and AI score'
+          )}
 
           <div className="flex items-center gap-2.5">
             <button
@@ -593,12 +614,10 @@ function HiringContent() {
     return (
       <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Job Openings</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Browse and manage open positions by role, type, and location
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Job Openings',
+            'Browse and manage Digital Bros open positions by role, type, and location'
+          )}
 
           <button
             type="button"
@@ -690,9 +709,16 @@ function HiringContent() {
         {isJobModalOpen && (
           <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-              <h2 className="text-lg font-bold text-slate-900 mb-4">
-                + New Opening
-              </h2>
+              <div className="flex items-center gap-2.5 mb-4">
+                <img
+                  src="/digital-bros-logo.png"
+                  alt="Digital Bros"
+                  className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+                />
+                <h2 className="text-lg font-bold text-slate-900">
+                  + New Digital Bros Opening
+                </h2>
+              </div>
               <form onSubmit={handleCreateJob} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -783,7 +809,10 @@ function HiringContent() {
     return (
       <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Team Management</h1>
+          {renderBrandHeader(
+            'Team Management',
+            'Digital Bros hiring team members and access roles'
+          )}
 
           <button
             type="button"
@@ -910,7 +939,10 @@ function HiringContent() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Notifications</h1>
+        {renderBrandHeader(
+          'Notifications',
+          'Latest hiring alerts across Digital Bros'
+        )}
 
         <div className="flex items-center gap-2.5">
           <button
@@ -952,7 +984,7 @@ function HiringContent() {
               Nothing to show
             </p>
             <p className="text-sm text-slate-400 mt-1">
-              Hiring has not raised any notifications yet.
+              Digital Bros Hiring has not raised any notifications yet.
             </p>
           </div>
         ) : (
@@ -983,7 +1015,7 @@ export default function HiringPage() {
     <Suspense
       fallback={
         <div className="flex-1 bg-[#f5f7fb] min-h-screen p-8 text-sm text-slate-400">
-          Loading hiring workspace...
+          Loading Digital Bros hiring workspace...
         </div>
       }
     >

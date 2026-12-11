@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { PrismaClient } from '@prisma/client';
-
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
-const prisma = globalForPrisma.prisma ?? new PrismaClient();
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+import { prisma } from '@/lib/prisma';
 
 type EntityKind =
   | 'revenue'
@@ -18,6 +14,31 @@ type EntityKind =
 
 function todayIso(): string {
   return new Date().toISOString().split('T')[0];
+}
+
+function toSafeAmount(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return num;
+}
+
+async function logActivity(
+  adminName: string,
+  action: string,
+  target: string
+) {
+  try {
+    await prisma.adminActivityLog.create({
+      data: {
+        adminName: adminName || 'Digital Bros Admin',
+        action,
+        module: 'Accounts',
+        target,
+      },
+    });
+  } catch (err) {
+    console.error('AdminActivityLog write skipped:', err);
+  }
 }
 
 export async function GET() {
@@ -74,6 +95,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const actorName = String(body?.actorName || 'Digital Bros Admin').trim();
 
     if (body?.action === 'sync-won-leads') {
       const wonLeads = await prisma.lead.findMany({
@@ -86,7 +108,7 @@ export async function POST(req: NextRequest) {
       const date = todayIso();
 
       for (const lead of wonLeads) {
-        const amount = Number(lead.value) || 0;
+        const amount = toSafeAmount(lead.value);
         if (amount <= 0) continue;
 
         const sourceRef = `won-lead:${lead.id}`;
@@ -112,6 +134,14 @@ export async function POST(req: NextRequest) {
         synced += 1;
       }
 
+      if (synced > 0) {
+        await logActivity(
+          actorName,
+          `Synced ${synced} won deal(s) to Revenue`,
+          'Sales Pipeline'
+        );
+      }
+
       return NextResponse.json({ synced, totalWonLeads: wonLeads.length });
     }
 
@@ -130,122 +160,218 @@ export async function POST(req: NextRequest) {
     const date = String(payload.date || todayIso());
 
     if (entity === 'revenue') {
+      const revenueType = String(payload.revenueType || '').trim();
+      const client = String(payload.client || 'Direct Client').trim();
+      const amount = toSafeAmount(payload.amount);
+
+      if (!revenueType) {
+        return NextResponse.json(
+          { error: 'Revenue type is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.revenue.create({
         data: {
           date,
-          revenueType: String(payload.revenueType || ''),
-          client: String(payload.client || 'Direct Client'),
-          project: String(payload.project || 'General'),
-          product: String(payload.product || 'Service'),
-          category: String(payload.category || 'Manual Entry'),
-          amount: Number(payload.amount) || 0,
-          department: String(payload.department || 'Sales'),
+          revenueType,
+          client,
+          project: String(payload.project || 'General').trim() || 'General',
+          product: String(payload.product || 'Service').trim() || 'Service',
+          category: String(payload.category || 'Manual Entry').trim() || 'Manual Entry',
+          amount,
+          department: String(payload.department || 'Sales').trim() || 'Sales',
           sourceRef: payload.sourceRef ? String(payload.sourceRef) : null,
           leadId: payload.leadId ? String(payload.leadId) : null,
           invoiceId: payload.invoiceId ? String(payload.invoiceId) : null,
         },
       });
+
+      await logActivity(
+        actorName,
+        `Added revenue (₹${amount.toLocaleString('en-IN')})`,
+        `${client} — ${revenueType}`
+      );
+
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'expense') {
+      const title = String(payload.title || '').trim();
+      const vendor = String(payload.vendor || 'Vendor').trim() || 'Vendor';
+      const amount = toSafeAmount(payload.amount);
+
+      if (!title) {
+        return NextResponse.json(
+          { error: 'Expense title is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.expense.create({
         data: {
           date,
-          title: String(payload.title || ''),
-          vendor: String(payload.vendor || 'Vendor'),
-          categories: String(payload.categories || 'General'),
-          amount: Number(payload.amount) || 0,
-          department: String(payload.department || 'Operations'),
+          title,
+          vendor,
+          categories: String(payload.categories || 'General').trim() || 'General',
+          amount,
+          department: String(payload.department || 'Operations').trim() || 'Operations',
         },
       });
+
+      await logActivity(
+        actorName,
+        `Added expense (₹${amount.toLocaleString('en-IN')})`,
+        `${vendor} — ${title}`
+      );
+
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'salary') {
+      const employee = String(payload.employee || '').trim();
+      const monthlyPay = toSafeAmount(payload.monthlyPay);
+      const status = payload.status === 'Pending' ? 'Pending' : 'Paid';
+
+      if (!employee) {
+        return NextResponse.json(
+          { error: 'Employee name is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.salary.create({
         data: {
-          employee: String(payload.employee || ''),
-          role: String(payload.role || 'Team Member'),
-          phoneNumber: String(payload.phoneNumber || ''),
-          month: String(payload.month || 'Dec 2026'),
-          monthlyPay: Number(payload.monthlyPay) || 0,
+          employee,
+          role: String(payload.role || 'Team Member').trim() || 'Team Member',
+          phoneNumber: String(payload.phoneNumber || '').trim(),
+          month: String(payload.month || 'Dec 2026').trim() || 'Dec 2026',
+          monthlyPay,
+          status,
         },
       });
+
+      await logActivity(
+        actorName,
+        `Recorded salary (${status}, ₹${monthlyPay.toLocaleString('en-IN')})`,
+        employee
+      );
+
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'client') {
+      const companyName = String(payload.companyName || '').trim();
+      const contactPerson = String(payload.contactPerson || '').trim();
+      if (!companyName || !contactPerson) {
+        return NextResponse.json(
+          { error: 'Company name and contact person are required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.client.create({
         data: {
-          companyName: String(payload.companyName || ''),
-          contactPerson: String(payload.contactPerson || ''),
-          phoneNumber: String(payload.phoneNumber || ''),
-          totalDealValue: Number(payload.totalDealValue) || 0,
-          activeProjects: Number(payload.activeProjects) || 0,
-          status: String(payload.status || 'Active'),
+          companyName,
+          contactPerson,
+          phoneNumber: String(payload.phoneNumber || '').trim(),
+          totalDealValue: toSafeAmount(payload.totalDealValue),
+          activeProjects: Math.max(0, Math.floor(toSafeAmount(payload.activeProjects))),
+          status: String(payload.status || 'Active').trim() || 'Active',
         },
       });
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'project') {
+      const projectName = String(payload.projectName || '').trim();
+      if (!projectName) {
+        return NextResponse.json(
+          { error: 'Project name is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.accountProject.create({
         data: {
-          projectName: String(payload.projectName || ''),
-          companyName: String(payload.companyName || 'Client Org'),
-          budget: Number(payload.budget) || 0,
-          amountDue: Number(payload.amountDue) || 0,
-          progress: String(payload.progress || '0%'),
-          status: String(payload.status || 'Active'),
+          projectName,
+          companyName: String(payload.companyName || 'Client Org').trim() || 'Client Org',
+          budget: toSafeAmount(payload.budget),
+          amountDue: toSafeAmount(payload.amountDue),
+          progress: String(payload.progress || '0%').trim() || '0%',
+          status: String(payload.status || 'Active').trim() || 'Active',
         },
       });
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'product') {
+      const productName = String(payload.productName || '').trim();
+      if (!productName) {
+        return NextResponse.json(
+          { error: 'Product name is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.product.create({
         data: {
-          productName: String(payload.productName || ''),
-          type: String(payload.type || 'Subscription'),
-          pricing: Number(payload.pricing) || 0,
-          customers: Number(payload.customers) || 0,
-          totalSales: Number(payload.totalSales) || 0,
-          status: String(payload.status || 'Active'),
+          productName,
+          type: String(payload.type || 'Subscription').trim() || 'Subscription',
+          pricing: toSafeAmount(payload.pricing),
+          customers: Math.max(0, Math.floor(toSafeAmount(payload.customers))),
+          totalSales: toSafeAmount(payload.totalSales),
+          status: String(payload.status || 'Active').trim() || 'Active',
         },
       });
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'customer') {
+      const customer = String(payload.customer || '').trim();
+      if (!customer) {
+        return NextResponse.json(
+          { error: 'Customer name is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.customer.create({
         data: {
-          customer: String(payload.customer || ''),
-          phone: String(payload.phone || ''),
-          email: String(payload.email || ''),
-          product: String(payload.product || 'CRM Suite'),
-          amount: Number(payload.amount) || 0,
-          purchased: String(payload.purchased || date),
+          customer,
+          phone: String(payload.phone || '').trim(),
+          email: String(payload.email || '').trim(),
+          product: String(payload.product || 'CRM Suite').trim() || 'CRM Suite',
+          amount: toSafeAmount(payload.amount),
+          purchased: String(payload.purchased || date).trim() || date,
         },
       });
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'invoice') {
+      const clientVendor = String(payload.clientVendor || '').trim();
+      if (!clientVendor) {
+        return NextResponse.json(
+          { error: 'Client or vendor name is required' },
+          { status: 400 }
+        );
+      }
+
       const invCode =
         String(payload.invoiceId || '').trim() ||
         `INV-${Date.now().toString().slice(-4)}`;
       const status = payload.status === 'Paid' ? 'Paid' : 'Pending';
-      const amount = Number(payload.amount) || 0;
+      const amount = toSafeAmount(payload.amount);
 
       const created = await prisma.invoice.create({
         data: {
-          clientVendor: String(payload.clientVendor || ''),
+          clientVendor,
           invoiceId: invCode,
           amount,
           issueDate: String(payload.issueDate || date),
           dueDate: String(payload.dueDate || date),
-          source: String(payload.source || 'Billing'),
+          source: String(payload.source || 'Billing').trim() || 'Billing',
           status,
         },
       });
@@ -270,16 +396,30 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      await logActivity(
+        actorName,
+        `Created invoice ${created.invoiceId} (${status})`,
+        `${clientVendor} — ₹${amount.toLocaleString('en-IN')}`
+      );
+
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
     }
 
     if (entity === 'report') {
+      const report = String(payload.report || '').trim();
+      if (!report) {
+        return NextResponse.json(
+          { error: 'Report name is required' },
+          { status: 400 }
+        );
+      }
+
       const created = await prisma.savedReport.create({
         data: {
-          report: String(payload.report || ''),
-          type: String(payload.type || 'Profit & Loss'),
-          period: String(payload.period || '2026-07-01 to 2026-12-08'),
-          generated: String(payload.generated || date),
+          report,
+          type: String(payload.type || 'Profit & Loss').trim() || 'Profit & Loss',
+          period: String(payload.period || '2026-07-01 to 2026-12-10').trim(),
+          generated: String(payload.generated || date).trim() || date,
         },
       });
       return NextResponse.json({ id: created.id, data: created }, { status: 201 });
@@ -303,6 +443,7 @@ export async function PATCH(req: NextRequest) {
       id: string;
       payload: Record<string, unknown>;
     };
+    const actorName = String(body?.actorName || 'Digital Bros Admin').trim();
 
     if (!entity || !id || !payload) {
       return NextResponse.json(
@@ -318,7 +459,7 @@ export async function PATCH(req: NextRequest) {
           title: String(payload.title ?? ''),
           vendor: String(payload.vendor ?? 'Vendor'),
           categories: String(payload.categories ?? 'General'),
-          amount: Number(payload.amount) || 0,
+          amount: toSafeAmount(payload.amount),
           department: String(payload.department ?? 'Operations'),
           ...(payload.date ? { date: String(payload.date) } : {}),
         },
@@ -335,7 +476,7 @@ export async function PATCH(req: NextRequest) {
           project: String(payload.project ?? 'General'),
           product: String(payload.product ?? 'Service'),
           category: String(payload.category ?? 'Manual Entry'),
-          amount: Number(payload.amount) || 0,
+          amount: toSafeAmount(payload.amount),
           department: String(payload.department ?? 'Sales'),
           ...(payload.date ? { date: String(payload.date) } : {}),
         },
@@ -344,16 +485,29 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (entity === 'salary') {
+      const nextStatus = payload.status === 'Pending' ? 'Pending' : 'Paid';
       const updated = await prisma.salary.update({
         where: { id },
         data: {
-          employee: String(payload.employee ?? ''),
-          role: String(payload.role ?? 'Team Member'),
-          phoneNumber: String(payload.phoneNumber ?? ''),
-          month: String(payload.month ?? 'Dec 2026'),
-          monthlyPay: Number(payload.monthlyPay) || 0,
+          ...(payload.employee !== undefined
+            ? { employee: String(payload.employee) }
+            : {}),
+          ...(payload.role !== undefined ? { role: String(payload.role) } : {}),
+          ...(payload.phoneNumber !== undefined
+            ? { phoneNumber: String(payload.phoneNumber) }
+            : {}),
+          ...(payload.month !== undefined ? { month: String(payload.month) } : {}),
+          ...(payload.monthlyPay !== undefined
+            ? { monthlyPay: toSafeAmount(payload.monthlyPay) }
+            : {}),
+          status: nextStatus,
         },
       });
+      await logActivity(
+        actorName,
+        `Updated salary status to ${nextStatus}`,
+        updated.employee
+      );
       return NextResponse.json({ data: updated });
     }
 
@@ -364,8 +518,8 @@ export async function PATCH(req: NextRequest) {
           companyName: String(payload.companyName ?? ''),
           contactPerson: String(payload.contactPerson ?? ''),
           phoneNumber: String(payload.phoneNumber ?? ''),
-          totalDealValue: Number(payload.totalDealValue) || 0,
-          activeProjects: Number(payload.activeProjects) || 0,
+          totalDealValue: toSafeAmount(payload.totalDealValue),
+          activeProjects: Math.max(0, Math.floor(toSafeAmount(payload.activeProjects))),
           status: String(payload.status ?? 'Active'),
         },
       });
@@ -378,8 +532,8 @@ export async function PATCH(req: NextRequest) {
         data: {
           projectName: String(payload.projectName ?? ''),
           companyName: String(payload.companyName ?? 'Client Org'),
-          budget: Number(payload.budget) || 0,
-          amountDue: Number(payload.amountDue) || 0,
+          budget: toSafeAmount(payload.budget),
+          amountDue: toSafeAmount(payload.amountDue),
           progress: String(payload.progress ?? '0%'),
           status: String(payload.status ?? 'Active'),
         },
@@ -393,9 +547,9 @@ export async function PATCH(req: NextRequest) {
         data: {
           productName: String(payload.productName ?? ''),
           type: String(payload.type ?? 'Subscription'),
-          pricing: Number(payload.pricing) || 0,
-          customers: Number(payload.customers) || 0,
-          totalSales: Number(payload.totalSales) || 0,
+          pricing: toSafeAmount(payload.pricing),
+          customers: Math.max(0, Math.floor(toSafeAmount(payload.customers))),
+          totalSales: toSafeAmount(payload.totalSales),
           status: String(payload.status ?? 'Active'),
         },
       });
@@ -410,7 +564,7 @@ export async function PATCH(req: NextRequest) {
           phone: String(payload.phone ?? ''),
           email: String(payload.email ?? ''),
           product: String(payload.product ?? 'CRM Suite'),
-          amount: Number(payload.amount) || 0,
+          amount: toSafeAmount(payload.amount),
           purchased: String(payload.purchased ?? todayIso()),
         },
       });
@@ -423,8 +577,12 @@ export async function PATCH(req: NextRequest) {
         where: { id },
         data: {
           status: nextStatus,
-          ...(payload.amount !== undefined ? { amount: Number(payload.amount) || 0 } : {}),
-          ...(payload.clientVendor ? { clientVendor: String(payload.clientVendor) } : {}),
+          ...(payload.amount !== undefined
+            ? { amount: toSafeAmount(payload.amount) }
+            : {}),
+          ...(payload.clientVendor
+            ? { clientVendor: String(payload.clientVendor) }
+            : {}),
         },
       });
 
@@ -450,6 +608,12 @@ export async function PATCH(req: NextRequest) {
         await prisma.revenue.deleteMany({ where: { sourceRef } });
       }
 
+      await logActivity(
+        actorName,
+        `Marked invoice ${updated.invoiceId} as ${nextStatus}`,
+        updated.clientVendor
+      );
+
       return NextResponse.json({ data: updated });
     }
 
@@ -468,6 +632,7 @@ export async function DELETE(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const entity = searchParams.get('entity') as EntityKind | null;
     const id = searchParams.get('id');
+    const actorName = String(searchParams.get('actorName') || 'Digital Bros Admin').trim();
 
     if (!entity || !id) {
       return NextResponse.json(
@@ -493,6 +658,8 @@ export async function DELETE(req: NextRequest) {
     else {
       return NextResponse.json({ error: 'Unknown entity' }, { status: 400 });
     }
+
+    await logActivity(actorName, `Deleted ${entity}`, id);
 
     return NextResponse.json({ deleted: true, id });
   } catch (error) {

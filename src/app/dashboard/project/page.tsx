@@ -149,7 +149,7 @@ function ProjectContent() {
         if (parsed?.name) {
           loggedUser = {
             name: parsed.name,
-            email: parsed.email || 'member@kyvocrm.com',
+            email: parsed.email || 'member@digitalbros.com',
             role: parsed.role || 'Team Member',
             phone: parsed.phone || '—',
           };
@@ -240,7 +240,25 @@ function ProjectContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'U';
+      .slice(0, 2) || 'DB';
+
+  const renderBrandHeader = (title: string, subtitle?: string) => (
+    <div className="flex items-center gap-3">
+      <img
+        src="/digital-bros-logo.png"
+        alt="Digital Bros"
+        className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+      />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          Digital Bros · {title}
+        </h1>
+        {subtitle && (
+          <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
 
   const openModal = (
     type: 'project' | 'ticket' | 'eod',
@@ -322,7 +340,7 @@ function ProjectContent() {
         {
           id: `TKT-${Date.now().toString().slice(-4)}`,
           title: f1.trim(),
-          project: f2.trim() || accessibleProjects[0]?.name || 'General',
+          project: f2.trim() || accessibleProjects[0]?.name || 'Digital Bros',
           priority: validPriority,
           status: 'Open',
           assignee: f4.trim() || currentUser.name || 'Team Member',
@@ -353,13 +371,20 @@ function ProjectContent() {
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
         <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-          <h2 className="text-lg font-bold text-slate-900 mb-4">
-            {modalType === 'project'
-              ? 'Add New Project'
-              : modalType === 'ticket'
-                ? 'Create Ticket'
-                : 'Log EOD Report'}
-          </h2>
+          <div className="flex items-center gap-2.5 mb-4">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+            />
+            <h2 className="text-lg font-bold text-slate-900">
+              {modalType === 'project'
+                ? 'Digital Bros · Add New Project'
+                : modalType === 'ticket'
+                  ? 'Digital Bros · Create Ticket'
+                  : 'Digital Bros · Log EOD Report'}
+            </h2>
+          </div>
           <form onSubmit={handleModalSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -374,7 +399,7 @@ function ProjectContent() {
                 required
                 placeholder={
                   modalType === 'project'
-                    ? 'e.g. KyvoCRM Mobile App'
+                    ? 'e.g. Digital Bros Portal'
                     : modalType === 'ticket'
                       ? 'e.g. Fix responsive navbar'
                       : 'Completed API integration...'
@@ -394,7 +419,7 @@ function ProjectContent() {
                     </label>
                     <input
                       type="text"
-                      placeholder="KYV"
+                      placeholder="DBP"
                       value={f2}
                       onChange={(e) => setF2(e.target.value)}
                       className="w-full border rounded-xl px-3.5 py-2 text-sm"
@@ -452,7 +477,7 @@ function ProjectContent() {
                     ) : (
                       <input
                         type="text"
-                        placeholder="General Project"
+                        placeholder="Digital Bros Project"
                         value={f2}
                         onChange={(e) => setF2(e.target.value)}
                         className="w-full border rounded-xl px-3.5 py-2 text-sm"
@@ -546,16 +571,12 @@ function ProjectContent() {
     return (
       <div className="flex-1 bg-[#f4f2fb] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Project Dashboard
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {canManageProjects
-                ? 'Manage projects, sprints, and delivery progress'
-                : 'Assigned projects and delivery overview'}
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Project Dashboard',
+            canManageProjects
+              ? 'Manage Digital Bros projects, sprints, and delivery progress'
+              : 'Digital Bros assigned projects and delivery overview'
+          )}
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -567,7 +588,7 @@ function ProjectContent() {
             <button
               type="button"
               onClick={() =>
-                openModal('project', ['', 'PRJ', 'Scrum', currentUser.name])
+                openModal('project', ['', 'DBP', 'Scrum', currentUser.name])
               }
               className="bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs cursor-pointer"
             >
@@ -664,14 +685,14 @@ function ProjectContent() {
                     Active Projects
                   </h2>
                   <p className="text-xs text-slate-400">
-                    {accessibleProjects.length} project(s) tracked
+                    {accessibleProjects.length} Digital Bros project(s) tracked
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() =>
-                  openModal('project', ['', 'PRJ', 'Scrum', currentUser.name])
+                  openModal('project', ['', 'DBP', 'Scrum', currentUser.name])
                 }
                 className="text-xs font-semibold text-purple-600 hover:underline cursor-pointer"
               >
@@ -682,7 +703,7 @@ function ProjectContent() {
             {accessibleProjects.length === 0 ? (
               <div className="flex-1 border border-dashed border-slate-200 rounded-xl flex items-center justify-center p-10 text-center">
                 <p className="text-xs text-slate-400">
-                  No projects yet. Click &ldquo;+ New Project&rdquo; to create one.
+                  No Digital Bros projects yet. Click &ldquo;+ New Project&rdquo; to create one.
                 </p>
               </div>
             ) : (
@@ -728,7 +749,7 @@ function ProjectContent() {
                 onClick={() =>
                   openModal('ticket', [
                     '',
-                    accessibleProjects[0]?.name || 'General',
+                    accessibleProjects[0]?.name || 'Digital Bros',
                     'Medium',
                     currentUser.name,
                   ])
@@ -804,19 +825,15 @@ function ProjectContent() {
     return (
       <div className="flex-1 bg-[#f4f2fb] min-h-screen p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              {canManageProjects ? 'Projects' : 'Assigned Projects'}
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Create, manage, update status, and monitor all projects
-            </p>
-          </div>
+          {renderBrandHeader(
+            canManageProjects ? 'Projects' : 'Assigned Projects',
+            'Create, manage, update status, and monitor all Digital Bros projects'
+          )}
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() =>
-                handleExportCsv('projects.csv', [
+                handleExportCsv('digital-bros-projects.csv', [
                   ['Name', 'Key', 'Type', 'Team', 'Sprints', 'Status'],
                   ...filteredProjects.map((p) => [
                     p.name,
@@ -835,7 +852,7 @@ function ProjectContent() {
             <button
               type="button"
               onClick={() =>
-                openModal('project', ['', 'PRJ', 'Scrum', currentUser.name])
+                openModal('project', ['', 'DBP', 'Scrum', currentUser.name])
               }
               className="bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
             >
@@ -897,7 +914,7 @@ function ProjectContent() {
                   <td colSpan={8} className="py-16 text-center">
                     <div className="text-5xl mb-3">🗂️</div>
                     <p className="text-sm text-slate-400">
-                      No projects yet. Click &ldquo;+ Add Project&rdquo; to create one.
+                      No Digital Bros projects yet. Click &ldquo;+ Add Project&rdquo; to create one.
                     </p>
                   </td>
                 </tr>
@@ -963,17 +980,15 @@ function ProjectContent() {
     return (
       <div className="flex-1 bg-[#f4f2fb] min-h-screen p-4 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Tickets</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Track and manage project tickets across your delivery stages
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Tickets',
+            'Track and manage Digital Bros project tickets across delivery stages'
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() =>
-                handleExportCsv('tickets.csv', [
+                handleExportCsv('digital-bros-tickets.csv', [
                   ['ID', 'Title', 'Project', 'Priority', 'Assignee', 'Status'],
                   ...filteredTickets.map((t) => [
                     t.id,
@@ -1004,7 +1019,7 @@ function ProjectContent() {
               onClick={() =>
                 openModal('ticket', [
                   '',
-                  accessibleProjects[0]?.name || 'General',
+                  accessibleProjects[0]?.name || 'Digital Bros',
                   'Medium',
                   currentUser.name,
                 ])
@@ -1030,7 +1045,7 @@ function ProjectContent() {
           <div className="bg-white border border-slate-200/80 rounded-2xl min-h-[360px] flex flex-col items-center justify-center text-center p-8">
             <div className="text-6xl mb-4">📋</div>
             <p className="text-sm text-slate-500 max-w-md">
-              No tickets created yet. Click &ldquo;+ New Ticket&rdquo; to create one.
+              No Digital Bros tickets created yet. Click &ldquo;+ New Ticket&rdquo; to create one.
             </p>
           </div>
         ) : (
@@ -1100,12 +1115,10 @@ function ProjectContent() {
 
     return (
       <div className="flex-1 bg-[#f4f2fb] min-h-screen p-4 sm:p-8 space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Employees</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Who is on the delivery team, what they are working on, and how much of it.
-          </p>
-        </div>
+        {renderBrandHeader(
+          'Employees',
+          'Who is on the Digital Bros delivery team, what they are working on, and how much of it.'
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200/80 rounded-2xl p-5 flex items-center gap-4 shadow-2xs">
@@ -1250,12 +1263,10 @@ function ProjectContent() {
   return (
     <div className="flex-1 bg-[#f4f2fb] min-h-screen p-4 sm:p-8 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">EOD Reports</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Log what you worked on today and the tickets it moved
-          </p>
-        </div>
+        {renderBrandHeader(
+          'EOD Reports',
+          'Log what you worked on today at Digital Bros and the tickets it moved'
+        )}
         <button
           type="button"
           onClick={() =>
@@ -1370,7 +1381,7 @@ export default function ProjectPage() {
     <Suspense
       fallback={
         <div className="flex-1 bg-[#f4f2fb] min-h-screen p-8 text-sm text-slate-400">
-          Loading Project workspace...
+          Loading Digital Bros Project workspace...
         </div>
       }
     >

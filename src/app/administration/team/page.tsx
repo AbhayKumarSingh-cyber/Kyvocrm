@@ -107,7 +107,7 @@ export default function TeamPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'team-members.csv';
+    a.download = 'digital-bros-team-members.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -128,11 +128,20 @@ export default function TeamPage() {
   return (
     <div className="flex-1 bg-gray-50 min-h-screen p-4 sm:p-8">
       <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Team Management</h1>
-          <p className="text-gray-500 text-sm">
-            Manage organization members, roles, and access permissions
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src="/digital-bros-logo.png"
+            alt="Digital Bros"
+            className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+          />
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">
+              Digital Bros · Team Management
+            </h1>
+            <p className="text-gray-500 text-sm">
+              Manage Digital Bros members, roles, and access permissions
+            </p>
+          </div>
         </div>
         <div className="flex gap-3">
           <button
@@ -259,9 +268,16 @@ export default function TeamPage() {
       {inviteOpen && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl border shadow-lg w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-gray-900 mb-4">
-              Invite Team Member
-            </h2>
+            <div className="flex items-center gap-2.5 mb-4">
+              <img
+                src="/digital-bros-logo.png"
+                alt="Digital Bros"
+                className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+              />
+              <h2 className="text-lg font-bold text-gray-900">
+                Invite to Digital Bros
+              </h2>
+            </div>
             <form onSubmit={handleInvite} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">

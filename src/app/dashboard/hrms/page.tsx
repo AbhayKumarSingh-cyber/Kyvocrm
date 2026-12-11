@@ -251,7 +251,7 @@ function HrmsContent() {
         if (parsed?.name) {
           loggedUser = {
             name: parsed.name,
-            email: parsed.email || 'member@kyvocrm.com',
+            email: parsed.email || 'member@digitalbros.com',
             role: parsed.role || 'Team Member',
             phone: parsed.phone || '+91 90061 77968',
           };
@@ -442,7 +442,9 @@ function HrmsContent() {
         setAttendanceList(nextAttendance);
         setReimbursements(nextReimbursements);
         setSalaries(nextSalaries);
-        setShifts(nextShifts.length > 0 ? [...nextShifts, ...DEFAULT_SHIFTS] : DEFAULT_SHIFTS);
+        setShifts(
+          nextShifts.length > 0 ? [...nextShifts, ...DEFAULT_SHIFTS] : DEFAULT_SHIFTS
+        );
         setPolicies(nextPolicies);
         setAnnouncements(nextAnnouncements);
       }
@@ -468,7 +470,25 @@ function HrmsContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'AK';
+      .slice(0, 2) || 'DB';
+
+  const renderBrandHeader = (title: string, subtitle?: string) => (
+    <div className="flex items-center gap-3">
+      <img
+        src="/digital-bros-logo.png"
+        alt="Digital Bros"
+        className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+      />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          Digital Bros · {title}
+        </h1>
+        {subtitle && (
+          <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
 
   const openModalFor = (
     type: NonNullable<typeof modalType>,
@@ -529,7 +549,9 @@ function HrmsContent() {
       setEmpPhone('');
       setEmpPassword('');
       setShowAddEmployee(false);
-      setStatusMessage(`Employee "${newMember.name}" added to database.`);
+      setStatusMessage(
+        `Digital Bros employee "${newMember.name}" added to database.`
+      );
       pushNotification(`New Employee Added: ${newMember.name}`, newMember.role);
     } catch (err: unknown) {
       setErrorMessage(
@@ -842,7 +864,7 @@ function HrmsContent() {
         pushNotification(`Announcement: ${titleVal}`, String(payload.audience));
       }
 
-      setStatusMessage('Saved to database.');
+      setStatusMessage('Saved to Digital Bros HRMS database.');
       setModalType(null);
     } catch (err: unknown) {
       setErrorMessage(
@@ -859,9 +881,16 @@ function HrmsContent() {
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
         <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-          <h2 className="text-lg font-bold text-slate-900 mb-4 capitalize">
-            Add {modalType.replace('-', ' ')}
-          </h2>
+          <div className="flex items-center gap-2.5 mb-4">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+            />
+            <h2 className="text-lg font-bold text-slate-900 capitalize">
+              Digital Bros · Add {modalType.replace('-', ' ')}
+            </h2>
+          </div>
           <form onSubmit={handleModalSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -943,9 +972,16 @@ function HrmsContent() {
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
         <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-          <h2 className="text-lg font-bold text-slate-900 mb-4">
-            Add New Employee
-          </h2>
+          <div className="flex items-center gap-2.5 mb-4">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+            />
+            <h2 className="text-lg font-bold text-slate-900">
+              Digital Bros · Add New Employee
+            </h2>
+          </div>
           <form onSubmit={handleCreateEmployee} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -967,7 +1003,7 @@ function HrmsContent() {
               <input
                 type="email"
                 required
-                placeholder="priya@company.com"
+                placeholder="priya@digitalbros.com"
                 value={empEmail}
                 onChange={(e) => setEmpEmail(e.target.value)}
                 className="w-full border rounded-xl px-3.5 py-2 text-sm"
@@ -1108,13 +1144,20 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8 space-y-6">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Good evening, {firstName}
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Thursday, 3 December 2026
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+            />
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Good evening, {firstName}
+              </h1>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Digital Bros HRMS · Thursday, 3 December 2026
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2.5">
             <button
@@ -1150,7 +1193,7 @@ function HrmsContent() {
               {totalEmpCount}
             </div>
             <p className="text-xs text-cyan-600">
-              Of {totalEmpCount} employees
+              Of {totalEmpCount} Digital Bros employees
             </p>
           </div>
 
@@ -1219,7 +1262,9 @@ function HrmsContent() {
                   <h2 className="text-base font-bold text-slate-900">
                     Attendance Overview
                   </h2>
-                  <p className="text-xs text-slate-400">How the team showed up</p>
+                  <p className="text-xs text-slate-400">
+                    How the Digital Bros team showed up
+                  </p>
                 </div>
               </div>
 
@@ -1324,7 +1369,9 @@ function HrmsContent() {
                   <h2 className="text-base font-bold text-slate-900">
                     Department Attendance
                   </h2>
-                  <p className="text-xs text-slate-400">Attendance rate by team</p>
+                  <p className="text-xs text-slate-400">
+                    Attendance rate by Digital Bros team
+                  </p>
                 </div>
               </div>
             </div>
@@ -1412,6 +1459,11 @@ function HrmsContent() {
 
     return (
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8 space-y-6">
+        {renderBrandHeader(
+          'My Profile',
+          'Digital Bros employee profile, payroll & organization tree'
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -1462,7 +1514,7 @@ function HrmsContent() {
                 EMPLOYEE ID
               </p>
               <p className="text-sm font-bold text-cyan-600 mt-0.5">
-                EMP-{codePart}-0001
+                DB-{codePart}-0001
               </p>
 
               <div className="w-full bg-cyan-50/70 rounded-2xl p-4 mt-6 space-y-2 text-xs text-slate-700">
@@ -1474,7 +1526,7 @@ function HrmsContent() {
             <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs">
               <h3 className="text-base font-bold text-slate-900 pb-4 border-b border-slate-100 flex items-center gap-2">
                 <span>💼</span>
-                <span>Employee Details</span>
+                <span>Digital Bros Employee Details</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 text-sm">
@@ -1510,7 +1562,9 @@ function HrmsContent() {
 
         {profileSubTab === 'tree' && (
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-3">
-            <h3 className="text-base font-bold text-slate-900">Employee Tree</h3>
+            <h3 className="text-base font-bold text-slate-900">
+              Digital Bros Employee Tree
+            </h3>
             {members.map((m) => (
               <div
                 key={m.id}
@@ -1545,12 +1599,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">All Employees</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage all employee profiles, roles, departments, and employment status
-            </p>
-          </div>
+          {renderBrandHeader(
+            'All Employees',
+            'View and manage all Digital Bros employee profiles, roles, departments, and employment status'
+          )}
           <button
             type="button"
             onClick={() => setShowAddEmployee(true)}
@@ -1598,7 +1650,7 @@ function HrmsContent() {
                 {loadingMembers ? (
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-xs text-slate-400">
-                      Loading employees...
+                      Loading Digital Bros employees...
                     </td>
                   </tr>
                 ) : (
@@ -1664,7 +1716,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Team Management</h1>
+          {renderBrandHeader(
+            'Team Management',
+            'Digital Bros team members and role permissions'
+          )}
           <button
             type="button"
             onClick={() => setShowAddEmployee(true)}
@@ -1746,12 +1801,7 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Attendance</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Thursday, 3 Dec 2026
-            </p>
-          </div>
+          {renderBrandHeader('Attendance', 'Thursday, 3 Dec 2026')}
           <button
             type="button"
             onClick={() =>
@@ -1848,14 +1898,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Employees on Leave
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage employee leave requests, approvals, and leave balances
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Employees on Leave',
+            'View and manage Digital Bros employee leave requests, approvals, and leave balances'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -1971,14 +2017,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Employees on WFH
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and track work-from-home requests and approvals
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Employees on WFH',
+            'View and track Digital Bros work-from-home requests and approvals'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2078,14 +2120,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Employees Comp-off
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage employee compensatory off requests and balances
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Employees Comp-off',
+            'View and manage Digital Bros employee compensatory off requests and balances'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2170,7 +2208,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Holidays</h1>
+          {renderBrandHeader(
+            'Holidays',
+            'Digital Bros annual holiday schedule'
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -2266,12 +2307,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Reimbursements</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage employee reimbursement claims, approvals, and payment status
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Reimbursements',
+            'View and manage Digital Bros employee reimbursement claims, approvals, and payment status'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2378,14 +2417,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Employees Salary
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage employee salaries, payslips, and payroll status
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Employees Salary',
+            'View and manage Digital Bros employee salaries, payslips, and payroll status'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2475,14 +2510,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Manage Shifts &amp; Policies
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              View and manage employee work shifts, schedules, and attendance policies
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Manage Shifts & Policies',
+            'View and manage Digital Bros employee work shifts, schedules, and attendance policies'
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2542,7 +2573,7 @@ function HrmsContent() {
                   Geofence Check In
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Restrict attendance check-ins to office location radius.
+                  Restrict attendance check-ins to Digital Bros office location radius.
                 </p>
               </div>
               <button
@@ -2601,14 +2632,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Company Policies
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Browse and manage all company policies, guidelines, and compliance documents
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Company Policies',
+            'Browse and manage all Digital Bros policies, guidelines, and compliance documents'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2633,7 +2660,7 @@ function HrmsContent() {
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-10 min-h-[300px] shadow-2xs">
           {filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-400">
-              No policies have been published yet.
+              No Digital Bros policies have been published yet.
             </div>
           ) : (
             <div className="space-y-3">
@@ -2676,12 +2703,10 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Announcements</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Create, manage, and broadcast company-wide announcements
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Announcements',
+            'Create, manage, and broadcast Digital Bros company-wide announcements'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -2706,7 +2731,7 @@ function HrmsContent() {
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-10 min-h-[300px] shadow-2xs">
           {filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-400">
-              No announcements have been posted yet.
+              No Digital Bros announcements have been posted yet.
             </div>
           ) : (
             <div className="space-y-3">
@@ -2760,7 +2785,10 @@ function HrmsContent() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Notifications</h1>
+        {renderBrandHeader(
+          'Notifications',
+          'Latest HR & attendance alerts across Digital Bros'
+        )}
         <button
           type="button"
           onClick={() =>
@@ -2779,7 +2807,7 @@ function HrmsContent() {
               Nothing to show
             </p>
             <p className="text-sm text-slate-400 mt-1">
-              HRMS has not raised any notifications yet.
+              Digital Bros HRMS has not raised any notifications yet.
             </p>
           </div>
         ) : (
@@ -2813,7 +2841,7 @@ export default function HrmsPage() {
     <Suspense
       fallback={
         <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 text-sm text-slate-400">
-          Loading HRMS workspace...
+          Loading Digital Bros HRMS workspace...
         </div>
       }
     >

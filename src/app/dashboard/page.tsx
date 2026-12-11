@@ -181,7 +181,7 @@ function OverviewContent() {
         if (parsed?.name) {
           loggedUser = {
             name: parsed.name,
-            email: parsed.email || 'member@kyvocrm.com',
+            email: parsed.email || 'member@digitalbros.com',
             role: parsed.role || 'Team Member',
             phone: parsed.phone || '',
           };
@@ -218,7 +218,25 @@ function OverviewContent() {
       .map((part) => part[0])
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'U';
+      .slice(0, 2) || 'DB';
+
+  const renderBrandHeader = (title: string, subtitle?: string) => (
+    <div className="flex items-center gap-3">
+      <img
+        src="/digital-bros-logo.png"
+        alt="Digital Bros"
+        className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+      />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          Digital Bros · {title}
+        </h1>
+        {subtitle && (
+          <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
 
   const openModal = (
     kind: NonNullable<typeof modalKind>,
@@ -418,7 +436,7 @@ function OverviewContent() {
 
   const setupSteps = [
     'Connect the WhatsApp agent',
-    'Add your team members and assign CRM roles',
+    'Add your Digital Bros team members and assign CRM roles',
     'Configure company policies and working hours',
     'Set up hiring pipeline stages',
     'Create sales pipeline and lead stages',
@@ -472,15 +490,22 @@ function OverviewContent() {
       <div className="space-y-6">
         <div className="bg-[#070b18] text-white rounded-3xl p-7 flex flex-wrap items-center justify-between gap-4 shadow-sm">
           <div className="space-y-3">
-            <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">
-              WINDING DOWN FOR THE DAY
-            </p>
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/digital-bros-logo.png"
+                alt="Digital Bros"
+                className="w-7 h-7 rounded-lg object-cover shrink-0 bg-black"
+              />
+              <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">
+                DIGITAL BROS · WINDING DOWN FOR THE DAY
+              </p>
+            </div>
             <h1 className="text-3xl font-bold tracking-tight">
               Good evening, {currentUser.name || 'Member'}
             </h1>
             <div className="inline-flex items-center gap-2 bg-white/10 text-slate-200 text-xs font-medium px-3.5 py-1.5 rounded-full">
               <span>📅</span>
-              <span>Tuesday 1 December</span>
+              <span>Wednesday 9 December</span>
             </div>
           </div>
 
@@ -501,7 +526,7 @@ function OverviewContent() {
               </span>
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  Get started with KYVO
+                  Get started with Digital Bros
                 </h2>
                 <p className="text-xs text-slate-500">
                   A few first steps and your whole business is running in one place.
@@ -664,7 +689,7 @@ function OverviewContent() {
                     User Growth
                   </h2>
                   <p className="text-xs text-slate-400">
-                    New accounts per month
+                    Digital Bros new accounts per month
                   </p>
                 </div>
               </div>
@@ -725,7 +750,7 @@ function OverviewContent() {
                 Permissions by CRM
               </h2>
               <p className="text-xs text-slate-400">
-                Roles defined per module, and who holds them
+                Roles defined per Digital Bros module, and who holds them
               </p>
             </div>
           </div>
@@ -776,7 +801,10 @@ function OverviewContent() {
     tabContent = (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold text-slate-900">Employees</h1>
+          {renderBrandHeader(
+            'Employees',
+            'Manage Digital Bros employees, roles, and CRM access'
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -983,12 +1011,10 @@ function OverviewContent() {
     tabContent = (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Tasks</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Simple to-dos for you and your team
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Tasks',
+            'Simple to-dos for you and your Digital Bros team'
+          )}
           <button
             type="button"
             onClick={() =>
@@ -1133,12 +1159,10 @@ function OverviewContent() {
 
     tabContent = (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Onboarding</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            New employees&apos; own details — review what they send, and see who hasn&apos;t started
-          </p>
-        </div>
+        {renderBrandHeader(
+          'Onboarding',
+          "New Digital Bros employees' own details — review what they send, and see who hasn't started"
+        )}
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
@@ -1231,14 +1255,10 @@ function OverviewContent() {
     tabContent = (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Permission Management
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Manage roles, permissions, and user access controls across your team hierarchy
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Permission Management',
+            'Manage roles, permissions, and user access controls across your Digital Bros team hierarchy'
+          )}
           {policy.canManagePermissions && (
             <button
               type="button"
@@ -1363,14 +1383,10 @@ function OverviewContent() {
     tabContent = (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Approval Requests
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Manage the Approval Requests assigned to you.
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Approval Requests',
+            'Manage the Digital Bros Approval Requests assigned to you.'
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -1441,12 +1457,10 @@ function OverviewContent() {
     tabContent = (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Admin Activity</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Changes made by admin accounts. Your own changes and KYVO&apos;s automated ones are not shown.
-            </p>
-          </div>
+          {renderBrandHeader(
+            'Admin Activity',
+            "Changes made by admin accounts. Your own changes and Digital Bros's automated ones are not shown."
+          )}
           <button
             type="button"
             className="bg-white border border-slate-200 text-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
@@ -1519,15 +1533,22 @@ function OverviewContent() {
       {modalKind && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-slate-900 mb-4">
-              {modalKind === 'employee'
-                ? editingEmployeeId
-                  ? 'Edit Member'
-                  : 'Add Member'
-                : modalKind === 'task'
-                  ? 'New Task'
-                  : 'Create Permission Role'}
-            </h2>
+            <div className="flex items-center gap-2.5 mb-4">
+              <img
+                src="/digital-bros-logo.png"
+                alt="Digital Bros"
+                className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+              />
+              <h2 className="text-lg font-bold text-slate-900">
+                {modalKind === 'employee'
+                  ? editingEmployeeId
+                    ? 'Digital Bros · Edit Member'
+                    : 'Digital Bros · Add Member'
+                  : modalKind === 'task'
+                    ? 'Digital Bros · New Task'
+                    : 'Digital Bros · Create Permission Role'}
+              </h2>
+            </div>
             <form onSubmit={handleModalSubmit} className="space-y-4">
               {modalError && (
                 <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs px-3 py-2 rounded-xl">
@@ -1662,7 +1683,7 @@ export default function OverviewDashboardPage() {
     <Suspense
       fallback={
         <div className="flex-1 bg-[#f4f7fb] min-h-screen p-8 text-sm text-slate-400">
-          Loading Overview workspace...
+          Loading Digital Bros Overview workspace...
         </div>
       }
     >

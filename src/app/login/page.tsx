@@ -52,12 +52,14 @@ export default function AuthPage() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
         {/* Brand Header */}
-        <div className="flex items-center justify-center gap-2.5 mb-6">
-          <span className="bg-amber-400 text-black font-extrabold text-sm px-2.5 py-1.5 rounded-lg">
-            KY
-          </span>
-          <span className="font-extrabold text-gray-900 text-2xl tracking-wide">
-            KYVO CRM
+        <div className="flex items-center justify-center gap-3 mb-6">
+          <img
+            src="/digital-bros-logo.png"
+            alt="Digital Bros"
+            className="w-10 h-10 rounded-xl object-cover shrink-0 bg-black"
+          />
+          <span className="font-extrabold text-gray-900 text-2xl tracking-tight">
+            Digital Bros
           </span>
         </div>
 
@@ -98,8 +100,8 @@ export default function AuthPage() {
         </h1>
         <p className="text-sm text-gray-500 mb-6">
           {isSignUp
-            ? 'Create your member profile to access the KYVO dashboard.'
-            : 'Enter your credentials to open your CRM workspace.'}
+            ? 'Create your member profile to access the Digital Bros dashboard.'
+            : 'Enter your credentials to open your Digital Bros workspace.'}
         </p>
 
         {error && (

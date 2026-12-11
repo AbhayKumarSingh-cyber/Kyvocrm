@@ -329,16 +329,18 @@ function SidebarContent() {
   return (
     <aside className="w-60 bg-white border-r border-gray-200 flex flex-col justify-between min-h-screen select-none shrink-0">
       <div>
-        <div className="h-16 px-5 flex items-center justify-between border-b border-gray-100">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <span className="bg-amber-400 text-black font-extrabold text-xs px-2 py-1.5 rounded-md tracking-tight">
-              KY
-            </span>
-            <span className="font-extrabold text-gray-900 text-lg tracking-wide">
-              KYVO
+        <div className="h-16 px-4 flex items-center justify-between border-b border-gray-100">
+          <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/digital-bros-logo.png"
+              alt="Digital Bros"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 bg-black"
+            />
+            <span className="font-extrabold text-gray-900 text-base tracking-tight truncate">
+              Digital Bros
             </span>
           </Link>
-          <span className="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+          <span className="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full shrink-0">
             v1.0
           </span>
         </div>
@@ -377,7 +379,7 @@ function SidebarContent() {
       <div className="p-4 border-t border-gray-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-full bg-amber-400 text-black font-bold text-xs flex items-center justify-center shrink-0">
-            {initials || 'KY'}
+            {initials || 'DB'}
           </div>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-900 truncate">

@@ -170,23 +170,20 @@ export default function BillingExpensePage() {
   return (
     <div className="flex-1 bg-[#f7f5f2] min-h-screen p-4 sm:p-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="text"
-            placeholder="Search record..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-full sm:w-64"
+        <div className="flex items-center gap-3">
+          <img
+            src="/digital-bros-logo.png"
+            alt="Digital Bros"
+            className="w-9 h-9 rounded-xl object-cover shrink-0 bg-black"
           />
-          <button
-            type="button"
-            onClick={() =>
-              setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
-            }
-            className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 cursor-pointer"
-          >
-            ≡ {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
-          </button>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">
+              Digital Bros · Expenses
+            </h1>
+            <p className="text-xs text-slate-500">
+              Track and manage Digital Bros expense records
+            </p>
+          </div>
         </div>
 
         <button
@@ -195,6 +192,25 @@ export default function BillingExpensePage() {
           className="bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
         >
           + Add Expense
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="text"
+          placeholder="Search record..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-sm w-full sm:w-64"
+        />
+        <button
+          type="button"
+          onClick={() =>
+            setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
+          }
+          className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 cursor-pointer"
+        >
+          ≡ {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
         </button>
       </div>
 
@@ -277,9 +293,18 @@ export default function BillingExpensePage() {
       {modalOpen && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl border shadow-lg w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-slate-900 mb-4">
-              {editingId ? 'Edit Expense' : 'Add Expense'}
-            </h2>
+            <div className="flex items-center gap-2.5 mb-4">
+              <img
+                src="/digital-bros-logo.png"
+                alt="Digital Bros"
+                className="w-7 h-7 rounded-md object-cover shrink-0 bg-black"
+              />
+              <h2 className="text-lg font-bold text-slate-900">
+                {editingId
+                  ? 'Edit Digital Bros Expense'
+                  : 'Add Digital Bros Expense'}
+              </h2>
+            </div>
             <form onSubmit={handleSaveExpense} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
