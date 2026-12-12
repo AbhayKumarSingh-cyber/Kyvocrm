@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireRole } from '@/lib/auth';
 
-const TEAM_ADMIN_ROLES = ['Super Admin', 'Admin', 'HR'];
+const TEAM_ADMIN_ROLES = ['Super Admin', 'HR'];
 
 const publicUserSelect = {
   id: true,
@@ -43,7 +43,17 @@ export async function GET(req: NextRequest) {
         )
       : users;
 
-    return NextResponse.json({ users: filtered });
+    const members = filtered.map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      crm: u.crmAccess || 'All CRMs',
+      role: u.role || u.department,
+      phone: u.phone || '—',
+      status: u.status || 'Active',
+    }));
+
+    return NextResponse.json({ users: filtered, members });
   } catch (error) {
     console.error('GET /api/team error:', error);
     return NextResponse.json(

@@ -9,12 +9,12 @@ datasource db {
 }
 
 model Organization {
-  id           String   @id @default("digital-bros")
-  name         String   @default("Digital Bros")
-  plan         String   @default("Pro Trial")
+  id           String    @id @default("digital-bros")
+  name         String    @default("Digital Bros")
+  plan         String    @default("Pro Trial")
   trialEndsAt  DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 }
 
 model User {
@@ -32,6 +32,57 @@ model User {
 
   @@index([role])
   @@index([status])
+}
+
+model JobOpening {
+  id              String      @id @default(cuid())
+  role            String
+  type            String      @default("Full-time")
+  location        String      @default("Remote")
+  status          String      @default("Open") // Open | On Hold | Closed
+  applicationForm String      @default("Standard Form")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  candidates      Candidate[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Candidate {
+  id             String                @id @default(cuid())
+  name           String
+  email          String
+  phone          String?
+  role           String
+  stage          String                @default("Applied") // Applied | Resume Screening | Screening | Interview | Hired | Declined
+  source         String                @default("LinkedIn")
+  resumeScore    Int?                  // 0-100 (Resume Screening round)
+  interviewScore Int?                  // 0-100 (Interview round)
+  notes          String?
+  jobId          String?
+  job            JobOpening?           @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  evaluations    CandidateEvaluation[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([stage])
+  @@index([jobId])
+  @@index([createdAt])
+}
+
+model CandidateEvaluation {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  stage       String
+  score       Int?
+  feedback    String?
+  reviewer    String?
+  createdAt   DateTime  @default(now())
+
+  @@index([candidateId])
+  @@index([stage])
 }
 
 model Lead {
