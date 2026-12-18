@@ -63,6 +63,7 @@ type HolidayRecord = {
 type AttendanceRecord = {
   id: string;
   employee: string;
+  date: string;
   shift: string;
   inOut: string;
   hours: string;
@@ -128,6 +129,8 @@ type HrmsDbRecord = {
   createdAt: string;
 };
 
+const ELEVATED_ROLES = new Set(['super admin', 'hr', 'hr manager']);
+
 const DEPARTMENTS_LIST = [
   'Analytics',
   'Design',
@@ -149,6 +152,13 @@ const DEFAULT_SHIFTS: ShiftItem[] = [
 function strField(payload: Record<string, unknown> | null, key: string, fallback = ''): string {
   const val = payload?.[key];
   return typeof val === 'string' ? val : fallback;
+}
+
+function getLocalIsoDate(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function HrmsContent() {
@@ -219,6 +229,11 @@ function HrmsContent() {
   const [f2, setF2] = useState('');
   const [f3, setF3] = useState('');
   const [f4, setF4] = useState('');
+  const [modalDate, setModalDate] = useState(getLocalIsoDate());
+
+  const isElevatedUser = ELEVATED_ROLES.has(
+    currentUser.role.trim().toLowerCase()
+  );
 
   const pushNotification = useCallback((title: string, subtitle: string) => {
     setNotifications((prev) => [
@@ -343,7 +358,7 @@ function HrmsContent() {
           const dateStr =
             typeof rec.createdAt === 'string'
               ? rec.createdAt.split('T')[0]
-              : '2026-12-03';
+              : getLocalIsoDate();
 
           if (rec.category === 'leave') {
             nextLeaves.push({
@@ -382,9 +397,12 @@ function HrmsContent() {
               year: strField(p, 'year') === 'next' ? 'next' : 'this',
             });
           } else if (rec.category === 'attendance') {
+            const attDate =
+              strField(p, 'date') || strField(p, 'markedDate') || dateStr;
             nextAttendance.push({
               id: rec.id,
               employee: rec.title,
+              date: attDate,
               shift: strField(p, 'shift', 'General Shift'),
               inOut: strField(p, 'inOut', '09:15 AM – 06:15 PM'),
               hours: strField(p, 'hours', '9.0 hrs'),
@@ -492,7 +510,8 @@ function HrmsContent() {
 
   const openModalFor = (
     type: NonNullable<typeof modalType>,
-    defaults: [string, string, string, string] = ['', '', '', '']
+    defaults: [string, string, string, string] = ['', '', '', ''],
+    dateValue = getLocalIsoDate()
   ) => {
     setErrorMessage(null);
     setStatusMessage(null);
@@ -500,6 +519,7 @@ function HrmsContent() {
     setF2(defaults[1]);
     setF3(defaults[2]);
     setF4(defaults[3]);
+    setModalDate(dateValue);
     setModalType(type);
   };
 
@@ -645,8 +665,15 @@ function HrmsContent() {
     setSubmitting(true);
     setErrorMessage(null);
 
-    const today = new Date().toISOString().split('T')[0];
-    const titleVal = f1.trim();
+    const today = getLocalIsoDate();
+    const effectiveDate =
+      modalType === 'attendance' && !isElevatedUser
+        ? today
+        : modalDate || today;
+    const titleVal =
+      modalType === 'attendance' && !isElevatedUser
+        ? currentUser.name
+        : f1.trim();
 
     let payload: Record<string, unknown> = {};
     let defaultStatus = 'Pending';
@@ -682,6 +709,8 @@ function HrmsContent() {
     } else if (modalType === 'attendance') {
       defaultStatus = f3.trim() || 'Present';
       payload = {
+        date: effectiveDate,
+        markedDate: effectiveDate,
         shift: f2.trim() || 'General Shift',
         inOut: f4.trim() || '09:15 AM – 06:15 PM',
         hours: '9.0 hrs',
@@ -728,6 +757,7 @@ function HrmsContent() {
           category: modalType,
           title: titleVal,
           status: defaultStatus,
+          date: effectiveDate,
           payload,
         }),
       });
@@ -793,6 +823,7 @@ function HrmsContent() {
           {
             id: createdId,
             employee: titleVal,
+            date: String(payload.date || effectiveDate),
             shift: String(payload.shift),
             inOut: String(payload.inOut),
             hours: String(payload.hours),
@@ -864,7 +895,11 @@ function HrmsContent() {
         pushNotification(`Announcement: ${titleVal}`, String(payload.audience));
       }
 
-      setStatusMessage('Saved to Digital Bros HRMS database.');
+      setStatusMessage(
+        modalType === 'attendance'
+          ? `Attendance marked for ${titleVal} on ${effectiveDate}.`
+          : 'Saved to Digital Bros HRMS database.'
+      );
       setModalType(null);
     } catch (err: unknown) {
       setErrorMessage(
@@ -877,6 +912,8 @@ function HrmsContent() {
 
   const renderSharedModal = () => {
     if (!modalType) return null;
+
+    const lockAttendanceName = modalType === 'attendance' && !isElevatedUser;
 
     return (
       <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
@@ -905,10 +942,32 @@ function HrmsContent() {
                 type="text"
                 required
                 value={f1}
+                readOnly={lockAttendanceName}
                 onChange={(e) => setF1(e.target.value)}
-                className="w-full border rounded-xl px-3.5 py-2 text-sm"
+                className={`w-full border rounded-xl px-3.5 py-2 text-sm ${
+                  lockAttendanceName ? 'bg-slate-50 text-slate-600' : ''
+                }`}
               />
             </div>
+
+            {modalType === 'attendance' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Attendance Date
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={modalDate}
+                  readOnly={!isElevatedUser}
+                  onChange={(e) => setModalDate(e.target.value)}
+                  className={`w-full border rounded-xl px-3.5 py-2 text-sm ${
+                    !isElevatedUser ? 'bg-slate-50 text-slate-600' : ''
+                  }`}
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1123,8 +1182,9 @@ function HrmsContent() {
   // 1. DASHBOARD VIEW
   if (activeTab === 'dashboard') {
     const totalEmpCount = Math.max(members.length, 1);
+    const todayIso = getLocalIsoDate();
     const presentTodayCount = attendanceList.filter(
-      (a) => a.status.toLowerCase() === 'present'
+      (a) => a.status.toLowerCase() === 'present' && a.date === todayIso
     ).length;
     const approvedLeavesCount = leaves.filter(
       (l) => l.status.toLowerCase() === 'approved'
@@ -1139,6 +1199,12 @@ function HrmsContent() {
       totalEmpCount > 0
         ? Math.min(100, Math.round((presentTodayCount / totalEmpCount) * 100))
         : 0;
+    const headerDateText = new Date().toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
 
     return (
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8 space-y-6">
@@ -1155,7 +1221,7 @@ function HrmsContent() {
                 Good evening, {firstName}
               </h1>
               <p className="text-sm text-slate-500 mt-0.5">
-                Digital Bros HRMS · Thursday, 3 December 2026
+                Digital Bros HRMS · {headerDateText}
               </p>
             </div>
           </div>
@@ -1793,6 +1859,20 @@ function HrmsContent() {
 
   // 5. ATTENDANCE VIEW
   if (activeTab === 'attendance') {
+    const todayIso = getLocalIsoDate();
+    const todayHeaderLabel = new Date().toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const hasMarkedToday = attendanceList.some(
+      (a) =>
+        a.employee.trim().toLowerCase() === currentUser.name.trim().toLowerCase() &&
+        a.date === todayIso
+    );
+
     const filteredAtt = attendanceList.filter((a) =>
       a.employee.toLowerCase().includes(search.toLowerCase())
     );
@@ -1801,20 +1881,27 @@ function HrmsContent() {
       <div className="flex-1 bg-[#f4f7fb] min-h-screen p-4 sm:p-8">
         {renderBanners()}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          {renderBrandHeader('Attendance', 'Thursday, 3 Dec 2026')}
+          {renderBrandHeader('Attendance', todayHeaderLabel)}
           <button
             type="button"
+            disabled={!isElevatedUser && hasMarkedToday}
             onClick={() =>
-              openModalFor('attendance', [
-                currentUser.name,
-                'General Shift',
-                'Present',
-                '09:15 AM – 06:15 PM',
-              ])
+              openModalFor(
+                'attendance',
+                [
+                  currentUser.name,
+                  'General Shift',
+                  'Present',
+                  '09:15 AM – 06:15 PM',
+                ],
+                todayIso
+              )
             }
-            className="bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
+            className="bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
-            + Mark Attendance
+            {!isElevatedUser && hasMarkedToday
+              ? '✓ Attendance Marked'
+              : '+ Mark Attendance'}
           </button>
         </div>
 
@@ -1832,10 +1919,11 @@ function HrmsContent() {
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
-          <table className="w-full text-left border-collapse min-w-[640px]">
+          <table className="w-full text-left border-collapse min-w-[720px]">
             <thead>
               <tr className="bg-cyan-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">EMPLOYEE</th>
+                <th className="py-3.5 px-5">DATE</th>
                 <th className="py-3.5 px-5">SHIFT</th>
                 <th className="py-3.5 px-5">IN – OUT</th>
                 <th className="py-3.5 px-5">HOURS</th>
@@ -1846,7 +1934,7 @@ function HrmsContent() {
             <tbody>
               {filteredAtt.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center text-xs text-slate-400">
+                  <td colSpan={7} className="py-16 text-center text-xs text-slate-400">
                     No attendance marked yet. Click &ldquo;+ Mark Attendance&rdquo;.
                   </td>
                 </tr>
@@ -1859,6 +1947,7 @@ function HrmsContent() {
                     <td className="py-3.5 px-5 font-semibold text-slate-900">
                       {a.employee}
                     </td>
+                    <td className="py-3.5 px-5">{a.date}</td>
                     <td className="py-3.5 px-5">{a.shift}</td>
                     <td className="py-3.5 px-5">{a.inOut}</td>
                     <td className="py-3.5 px-5">{a.hours}</td>
@@ -1868,13 +1957,17 @@ function HrmsContent() {
                       </span>
                     </td>
                     <td className="py-3.5 px-5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHrmsRecord(a.id, 'attendance')}
-                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
+                      {isElevatedUser ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHrmsRecord(a.id, 'attendance')}
+                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">Self</span>
+                      )}
                     </td>
                   </tr>
                 ))

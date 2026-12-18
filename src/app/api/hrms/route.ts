@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 const ALLOWED_CATEGORIES = new Set([
@@ -13,6 +14,18 @@ const ALLOWED_CATEGORIES = new Set([
   'announcement',
   'attendance',
 ]);
+
+function getUtcDayRange(dateInput?: unknown) {
+  const raw = typeof dateInput === 'string' ? dateInput.trim() : '';
+  const isValidDay = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const dateKey = isValidDay ? raw : new Date().toISOString().slice(0, 10);
+
+  return {
+    dateKey,
+    dayStart: new Date(`${dateKey}T00:00:00.000Z`),
+    dayEnd: new Date(`${dateKey}T23:59:59.999Z`),
+  };
+}
 
 export async function GET(req: Request) {
   try {
@@ -96,13 +109,67 @@ export async function POST(req: Request) {
       );
     }
 
+    const status = String(body?.status || 'Pending').trim() || 'Pending';
+    const rawPayload =
+      body?.payload && typeof body.payload === 'object'
+        ? (body.payload as Record<string, unknown>)
+        : {};
+
+    // One person, one time per day + explicit attendance date
+    if (category === 'attendance') {
+      const { dateKey, dayStart, dayEnd } = getUtcDayRange(
+        rawPayload.date ?? body?.date
+      );
+      const markedAt = new Date().toISOString();
+
+      const nextPayload = {
+        ...rawPayload,
+        date: dateKey,
+        markedDate: dateKey,
+        markedAt,
+      } as Prisma.InputJsonValue;
+
+      const existing = await prisma.hrmsRecord.findFirst({
+        where: {
+          category: 'attendance',
+          title: { equals: title, mode: 'insensitive' },
+          createdAt: { gte: dayStart, lte: dayEnd },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (existing) {
+        return NextResponse.json(
+          {
+            error: `Attendance already marked for ${title} on ${dateKey}.`,
+            date: dateKey,
+            existingId: existing.id,
+          },
+          { status: 409 }
+        );
+      }
+
+      const created = await prisma.hrmsRecord.create({
+        data: {
+          category: 'attendance',
+          title,
+          status: status === 'Pending' ? 'Present' : status,
+          payload: nextPayload,
+        },
+      });
+
+      return NextResponse.json(
+        { record: created, date: dateKey },
+        { status: 201 }
+      );
+    }
+
     const created = await prisma.hrmsRecord.create({
       data: {
         category,
         title,
-        status: String(body?.status || 'Pending').trim() || 'Pending',
-        payload:
-          body?.payload && typeof body.payload === 'object' ? body.payload : {},
+        status,
+        payload: rawPayload as Prisma.InputJsonValue,
       },
     });
 

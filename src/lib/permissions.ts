@@ -53,7 +53,7 @@ const ROLE_POLICIES: Record<string, RolePolicy> = {
     defaultHome: '/dashboard/hiring',
   },
   'sales executive': {
-    allowedModules: ['overview', 'sales'],
+    allowedModules: ['overview', 'sales', 'hrms'],
     canManageEmployees: false,
     canSeeSuperAdmins: false,
     canManageOnboarding: false,
@@ -61,11 +61,11 @@ const ROLE_POLICIES: Record<string, RolePolicy> = {
     canCreateOrDeleteProject: false,
     canUpdateProjectStatus: false,
     canManageJobsAndHiring: false,
-    canViewAttendanceOnly: false,
+    canViewAttendanceOnly: true, // HRMS me sirf Attendance view/mark
     defaultHome: '/dashboard/sales',
   },
   'project manager': {
-    allowedModules: ['overview', 'project'],
+    allowedModules: ['overview', 'project', 'hrms'],
     canManageEmployees: false,
     canSeeSuperAdmins: false,
     canManageOnboarding: false,
@@ -73,11 +73,11 @@ const ROLE_POLICIES: Record<string, RolePolicy> = {
     canCreateOrDeleteProject: true,
     canUpdateProjectStatus: true,
     canManageJobsAndHiring: false,
-    canViewAttendanceOnly: false,
+    canViewAttendanceOnly: true, // HRMS me sirf Attendance view/mark
     defaultHome: '/dashboard/project',
   },
   'team member': {
-    allowedModules: ['overview', 'project'],
+    allowedModules: ['overview', 'project', 'hrms'],
     canManageEmployees: false,
     canSeeSuperAdmins: false,
     canManageOnboarding: false,
@@ -85,7 +85,7 @@ const ROLE_POLICIES: Record<string, RolePolicy> = {
     canCreateOrDeleteProject: false, // Sirf assigned projects view/work
     canUpdateProjectStatus: false,
     canManageJobsAndHiring: false,
-    canViewAttendanceOnly: false,
+    canViewAttendanceOnly: true, // HRMS me sirf Attendance view/mark
     defaultHome: '/dashboard/project',
   },
   'accounts lead': {
