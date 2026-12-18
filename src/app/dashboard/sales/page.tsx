@@ -39,6 +39,8 @@ type LeadItem = {
   stage: LeadStage;
   source: string | null;
   assignedTo: string | null;
+  createdByName?: string | null;
+  createdByEmail?: string | null;
   notes: string | null;
   nextFollowUp: string | null;
   createdAt: string;
@@ -141,6 +143,10 @@ function mapRawLead(item: Record<string, unknown>): LeadItem {
     ),
     source: typeof item.source === 'string' ? item.source : 'Website',
     assignedTo: typeof item.assignedTo === 'string' ? item.assignedTo : null,
+    createdByName:
+      typeof item.createdByName === 'string' ? item.createdByName : null,
+    createdByEmail:
+      typeof item.createdByEmail === 'string' ? item.createdByEmail : null,
     notes: typeof item.notes === 'string' ? item.notes : null,
     nextFollowUp:
       typeof item.nextFollowUp === 'string' ? item.nextFollowUp : null,
@@ -148,6 +154,23 @@ function mapRawLead(item: Record<string, unknown>): LeadItem {
       typeof item.createdAt === 'string'
         ? item.createdAt
         : new Date().toISOString(),
+  };
+}
+
+function getLeadCreator(lead: LeadItem): { name: string; email: string } {
+  if (lead.createdByName || lead.createdByEmail) {
+    return {
+      name: lead.createdByName || lead.createdByEmail || 'Unknown',
+      email: lead.createdByEmail || '',
+    };
+  }
+  const match = lead.notes?.match(/\[Created by:\s*([^\]]+)\]/i);
+  if (match?.[1]) {
+    return { name: match[1].trim(), email: '' };
+  }
+  return {
+    name: lead.assignedTo || '—',
+    email: '',
   };
 }
 
@@ -820,7 +843,13 @@ function SalesContent() {
             stage: stageVal,
             source: leadSource.trim() || 'Website',
             notes: leadNotes.trim() || null,
-            ...(editingLeadId ? {} : { assignedTo: currentUser.name || null }),
+            ...(editingLeadId
+              ? {}
+              : {
+                  assignedTo: currentUser.name || null,
+                  createdByName: currentUser.name || null,
+                  createdByEmail: currentUser.email || null,
+                }),
           }),
         });
         const data = await res.json();
@@ -921,6 +950,8 @@ function SalesContent() {
               stage: targetStage,
               source: 'Proposal',
               assignedTo: currentUser.name || null,
+              createdByName: currentUser.name || null,
+              createdByEmail: currentUser.email || null,
               notes: `Created from Proposal tab (${f4.trim() || 'proposal_v1.pdf'})`,
             }),
           });
@@ -1638,6 +1669,9 @@ function SalesContent() {
           (l.email || '').toLowerCase().includes(q) ||
           (l.phone || '').toLowerCase().includes(q) ||
           (l.company || '').toLowerCase().includes(q) ||
+          (l.createdByName || '').toLowerCase().includes(q) ||
+          (l.createdByEmail || '').toLowerCase().includes(q) ||
+          (l.assignedTo || '').toLowerCase().includes(q) ||
           l.stage.toLowerCase().includes(q);
         return stageMatch && searchMatch;
       })
@@ -1729,12 +1763,13 @@ function SalesContent() {
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
-          <table className="w-full text-left border-collapse min-w-[720px]">
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                 <th className="py-3.5 px-5">LEAD</th>
                 <th className="py-3.5 px-5">CONTACT</th>
                 <th className="py-3.5 px-5">SOURCE</th>
+                <th className="py-3.5 px-5">CREATED BY</th>
                 <th className="py-3.5 px-5">VALUE</th>
                 <th className="py-3.5 px-5">STAGE</th>
                 <th className="py-3.5 px-5 text-right">ACTIONS</th>
@@ -1744,7 +1779,7 @@ function SalesContent() {
               {loadingLeads ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="py-12 text-center text-xs text-slate-400"
                   >
                     Loading all leads...
@@ -1753,73 +1788,88 @@ function SalesContent() {
               ) : filteredAllLeads.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="py-12 text-center text-xs text-slate-400"
                   >
                     No leads match your current filter or search.
                   </td>
                 </tr>
               ) : (
-                filteredAllLeads.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="border-b last:border-b-0 text-sm text-slate-700"
-                  >
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">{item.name}</p>
-                      {item.company && (
-                        <p className="text-xs text-slate-400">{item.company}</p>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-5 text-xs">
-                      <p>{item.phone || '—'}</p>
-                      <p className="text-slate-400">{item.email || '—'}</p>
-                    </td>
-                    <td className="py-3.5 px-5 text-xs">
-                      {item.source || 'Website'}
-                    </td>
-                    <td className="py-3.5 px-5 font-semibold text-slate-900">
-                      ₹{(item.value || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3.5 px-5">
-                      <select
-                        disabled={updatingLeadId === item.id}
-                        value={item.stage}
-                        onChange={(e) =>
-                          handleStageChange(
-                            item.id,
-                            normalizeLeadStage(e.target.value)
-                          )
-                        }
-                        className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
-                      >
-                        <option value="New Leads">New Leads</option>
-                        <option value="Qualified">Qualified</option>
-                        <option value="Proposal">Proposal</option>
-                        <option value="Negotiation">Negotiation</option>
-                        <option value="Won">Won</option>
-                        <option value="Lost">Lost</option>
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-5 text-right space-x-3">
-                      <button
-                        type="button"
-                        onClick={() => openEditLeadModal(item)}
-                        className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={updatingLeadId === item.id}
-                        onClick={() => handleDeleteLead(item.id)}
-                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filteredAllLeads.map((item) => {
+                  const creator = getLeadCreator(item);
+                  return (
+                    <tr
+                      key={item.id}
+                      className="border-b last:border-b-0 text-sm text-slate-700"
+                    >
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">
+                          {item.name}
+                        </p>
+                        {item.company && (
+                          <p className="text-xs text-slate-400">
+                            {item.company}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-xs">
+                        <p>{item.phone || '—'}</p>
+                        <p className="text-slate-400">{item.email || '—'}</p>
+                      </td>
+                      <td className="py-3.5 px-5 text-xs">
+                        {item.source || 'Website'}
+                      </td>
+                      <td className="py-3.5 px-5 text-xs">
+                        <p className="font-medium text-slate-900">
+                          {creator.name}
+                        </p>
+                        {creator.email && (
+                          <p className="text-slate-400">{creator.email}</p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 font-semibold text-slate-900">
+                        ₹{(item.value || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <select
+                          disabled={updatingLeadId === item.id}
+                          value={item.stage}
+                          onChange={(e) =>
+                            handleStageChange(
+                              item.id,
+                              normalizeLeadStage(e.target.value)
+                            )
+                          }
+                          className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
+                        >
+                          <option value="New Leads">New Leads</option>
+                          <option value="Qualified">Qualified</option>
+                          <option value="Proposal">Proposal</option>
+                          <option value="Negotiation">Negotiation</option>
+                          <option value="Won">Won</option>
+                          <option value="Lost">Lost</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-5 text-right space-x-3">
+                        <button
+                          type="button"
+                          onClick={() => openEditLeadModal(item)}
+                          className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingLeadId === item.id}
+                          onClick={() => handleDeleteLead(item.id)}
+                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1837,7 +1887,10 @@ function SalesContent() {
         l.name.toLowerCase().includes(search.toLowerCase()) ||
         (l.email || '').toLowerCase().includes(search.toLowerCase()) ||
         (l.phone || '').toLowerCase().includes(search.toLowerCase()) ||
-        (l.company || '').toLowerCase().includes(search.toLowerCase())
+        (l.company || '').toLowerCase().includes(search.toLowerCase()) ||
+        (l.createdByName || '').toLowerCase().includes(search.toLowerCase()) ||
+        (l.createdByEmail || '').toLowerCase().includes(search.toLowerCase()) ||
+        (l.assignedTo || '').toLowerCase().includes(search.toLowerCase())
     );
 
     return (
@@ -1925,12 +1978,13 @@ function SalesContent() {
           </div>
         ) : viewMode === 'list' ? (
           <div className="bg-white border border-slate-200/80 rounded-2xl overflow-x-auto shadow-2xs">
-            <table className="w-full text-left border-collapse min-w-[640px]">
+            <table className="w-full text-left border-collapse min-w-[780px]">
               <thead>
                 <tr className="bg-orange-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                   <th className="py-3.5 px-5">LEAD</th>
                   <th className="py-3.5 px-5">CONTACT</th>
                   <th className="py-3.5 px-5">SOURCE</th>
+                  <th className="py-3.5 px-5">CREATED BY</th>
                   <th className="py-3.5 px-5">VALUE</th>
                   <th className="py-3.5 px-5">STAGE</th>
                   <th className="py-3.5 px-5 text-right">ACTIONS</th>
@@ -1940,77 +1994,88 @@ function SalesContent() {
                 {filteredLeads.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-12 text-center text-xs text-slate-400"
                     >
                       No leads found. Click &ldquo;+ New Lead&rdquo; to add one.
                     </td>
                   </tr>
                 ) : (
-                  filteredLeads.map((item) => (
-                    <tr
-                      key={item.id}
-                      className="border-b last:border-b-0 text-sm text-slate-700"
-                    >
-                      <td className="py-3.5 px-5">
-                        <p className="font-semibold text-slate-900">
-                          {item.name}
-                        </p>
-                        {item.company && (
-                          <p className="text-xs text-slate-400">
-                            {item.company}
+                  filteredLeads.map((item) => {
+                    const creator = getLeadCreator(item);
+                    return (
+                      <tr
+                        key={item.id}
+                        className="border-b last:border-b-0 text-sm text-slate-700"
+                      >
+                        <td className="py-3.5 px-5">
+                          <p className="font-semibold text-slate-900">
+                            {item.name}
                           </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-5 text-xs">
-                        <p>{item.phone || '—'}</p>
-                        <p className="text-slate-400">{item.email || '—'}</p>
-                      </td>
-                      <td className="py-3.5 px-5 text-xs">
-                        {item.source || 'Website'}
-                      </td>
-                      <td className="py-3.5 px-5 font-semibold text-slate-900">
-                        ₹{(item.value || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <select
-                          disabled={updatingLeadId === item.id}
-                          value={item.stage}
-                          onChange={(e) =>
-                            handleStageChange(
-                              item.id,
-                              normalizeLeadStage(e.target.value)
-                            )
-                          }
-                          className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
-                        >
-                          <option value="New Leads">New Leads</option>
-                          <option value="Qualified">Qualified</option>
-                          <option value="Proposal">Proposal</option>
-                          <option value="Negotiation">Negotiation</option>
-                          <option value="Won">Won</option>
-                          <option value="Lost">Lost</option>
-                        </select>
-                      </td>
-                      <td className="py-3.5 px-5 text-right space-x-3">
-                        <button
-                          type="button"
-                          onClick={() => openEditLeadModal(item)}
-                          className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={updatingLeadId === item.id}
-                          onClick={() => handleDeleteLead(item.id)}
-                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                          {item.company && (
+                            <p className="text-xs text-slate-400">
+                              {item.company}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs">
+                          <p>{item.phone || '—'}</p>
+                          <p className="text-slate-400">{item.email || '—'}</p>
+                        </td>
+                        <td className="py-3.5 px-5 text-xs">
+                          {item.source || 'Website'}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs">
+                          <p className="font-medium text-slate-900">
+                            {creator.name}
+                          </p>
+                          {creator.email && (
+                            <p className="text-slate-400">{creator.email}</p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 font-semibold text-slate-900">
+                          ₹{(item.value || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <select
+                            disabled={updatingLeadId === item.id}
+                            value={item.stage}
+                            onChange={(e) =>
+                              handleStageChange(
+                                item.id,
+                                normalizeLeadStage(e.target.value)
+                              )
+                            }
+                            className="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium bg-white"
+                          >
+                            <option value="New Leads">New Leads</option>
+                            <option value="Qualified">Qualified</option>
+                            <option value="Proposal">Proposal</option>
+                            <option value="Negotiation">Negotiation</option>
+                            <option value="Won">Won</option>
+                            <option value="Lost">Lost</option>
+                          </select>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-3">
+                          <button
+                            type="button"
+                            onClick={() => openEditLeadModal(item)}
+                            className="text-xs font-semibold text-orange-600 hover:underline cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingLeadId === item.id}
+                            onClick={() => handleDeleteLead(item.id)}
+                            className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
