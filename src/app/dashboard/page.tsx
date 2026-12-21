@@ -63,6 +63,13 @@ type AdminActivityItem = {
   timestamp: string;
 };
 
+type LiveTimeMeta = {
+  greeting: string;
+  tagline: string;
+  dateLabel: string;
+  shortMonth: string;
+};
+
 const DEFAULT_ROLES: PermissionRoleRow[] = [
   { id: 'r-1', role: 'Accounts Manager', badgeType: 'SYSTEM', crm: 'Accounts', crmHighlight: true, members: 0, permissionsCount: 48 },
   { id: 'r-2', role: 'Accounts Viewer', badgeType: 'SYSTEM', crm: 'Accounts', crmHighlight: false, members: 0, permissionsCount: 22 },
@@ -76,6 +83,46 @@ const DEFAULT_ROLES: PermissionRoleRow[] = [
   { id: 'r-10', role: 'Sales Viewer', badgeType: 'SYSTEM', crm: 'Sales', crmHighlight: false, members: 0, permissionsCount: 22 },
 ];
 
+function getLiveTimeMeta(now: Date = new Date()): LiveTimeMeta {
+  const istHour = Number(
+    new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Kolkata',
+    }).format(now)
+  );
+
+  const greeting =
+    istHour < 12
+      ? 'Good morning'
+      : istHour < 17
+        ? 'Good afternoon'
+        : 'Good evening';
+
+  const tagline =
+    istHour < 12
+      ? 'READY FOR THE DAY'
+      : istHour < 17
+        ? 'POWERING THROUGH THE DAY'
+        : 'WINDING DOWN FOR THE DAY';
+
+  const dateLabel = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'Asia/Kolkata',
+  })
+    .format(now)
+    .replace(',', '');
+
+  const shortMonth = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  }).format(now);
+
+  return { greeting, tagline, dateLabel, shortMonth };
+}
+
 function OverviewContent() {
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab') || 'dashboard';
@@ -86,6 +133,10 @@ function OverviewContent() {
     role: 'Team Member',
     phone: '',
   });
+
+  const [timeMeta, setTimeMeta] = useState<LiveTimeMeta>(() =>
+    getLiveTimeMeta()
+  );
 
   const [employees, setEmployees] = useState<OverviewEmployee[]>([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
@@ -126,6 +177,13 @@ function OverviewContent() {
   const [empPassword, setEmpPassword] = useState('');
   const [showEmpPassword, setShowEmpPassword] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncClock = () => setTimeMeta(getLiveTimeMeta(new Date()));
+    syncClock();
+    const interval = setInterval(syncClock, 60_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const fetchEmployeesFromDb = useCallback(async () => {
     setLoadingEmployees(true);
@@ -190,6 +248,7 @@ function OverviewContent() {
     } catch {}
 
     setCurrentUser(loggedUser);
+    setTimeMeta(getLiveTimeMeta(new Date()));
     fetchEmployeesFromDb();
 
     if (loggedUser.name) {
@@ -206,7 +265,6 @@ function OverviewContent() {
 
   const policy = getRolePolicy(currentUser.role);
 
-  // Hide Super Admin accounts from regular Employees list when policy.canSeeSuperAdmins is false
   const visibleEmployees = policy.canSeeSuperAdmins
     ? employees
     : employees.filter((e) => e.role.trim().toLowerCase() !== 'super admin');
@@ -446,7 +504,6 @@ function OverviewContent() {
     'Invite employees for onboarding',
   ];
 
-  // Dynamic CRM role & user counts from rolesList and employees
   const crmModulesMeta = [
     { name: 'Hiring', icon: '👥', keywords: ['hiring', 'hr'] },
     { name: 'HRMS', icon: '📋', keywords: ['hrms', 'hr'] },
@@ -497,15 +554,15 @@ function OverviewContent() {
                 className="w-7 h-7 rounded-lg object-cover shrink-0 bg-black"
               />
               <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">
-                DIGITAL BROS · WINDING DOWN FOR THE DAY
+                DIGITAL BROS · {timeMeta.tagline}
               </p>
             </div>
             <h1 className="text-3xl font-bold tracking-tight">
-              Good evening, {currentUser.name || 'Member'}
+              {timeMeta.greeting}, {currentUser.name || 'Member'}
             </h1>
             <div className="inline-flex items-center gap-2 bg-white/10 text-slate-200 text-xs font-medium px-3.5 py-1.5 rounded-full">
               <span>📅</span>
-              <span>Wednesday 9 December</span>
+              <span>{timeMeta.dateLabel}</span>
             </div>
           </div>
 
@@ -708,7 +765,7 @@ function OverviewContent() {
             </div>
 
             <div className="flex items-center gap-3 text-xs">
-              <span className="w-8 text-slate-400">Dec</span>
+              <span className="w-8 text-slate-400">{timeMeta.shortMonth}</span>
               <div className="flex-1 h-2 bg-blue-600 rounded-full" />
               <span className="font-bold text-slate-800">{totalUsersCount}</span>
             </div>
@@ -784,7 +841,6 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'employees') {
-    // 2. EMPLOYEES VIEW (100% Database-Backed & Role-Filtered)
     const filteredEmployees = visibleEmployees
       .filter(
         (emp) =>
@@ -1001,7 +1057,6 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'tasks') {
-    // 3. TASKS VIEW
     const visibleTasks = tasks.filter(
       (t) =>
         (taskScope === 'everyone' || t.scope === taskScope) &&
@@ -1145,7 +1200,6 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'onboarding') {
-    // 4. ONBOARDING VIEW
     const waitingCount = onboardingList.filter((i) => i.bucket === 'waiting').length;
     const changesCount = onboardingList.filter((i) => i.bucket === 'changes').length;
     const notStartedCount = onboardingList.filter(
@@ -1238,7 +1292,6 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'permissions') {
-    // 5. PERMISSIONS VIEW
     const filteredRoles = rolesList
       .filter(
         (r) =>
@@ -1375,7 +1428,6 @@ function OverviewContent() {
       </div>
     );
   } else if (activeTab === 'approvals') {
-    // 6. APPROVALS VIEW
     const filteredApprovals = approvals.filter((a) =>
       a.requester.toLowerCase().includes(search.toLowerCase())
     );
@@ -1447,7 +1499,6 @@ function OverviewContent() {
       </div>
     );
   } else {
-    // 7. ADMIN ACTIVITY VIEW
     const filteredActivities = activities.filter(
       (act) =>
         act.adminName.toLowerCase().includes(search.toLowerCase()) ||
